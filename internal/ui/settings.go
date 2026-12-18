@@ -131,7 +131,7 @@ func (m Model) settingsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				return m, m.deleteSource(m.cfg.Sources[f.sel])
 			}
 		case k == "esc":
-			m.settings = nil
+			m.mode, m.settings = modeMain, nil
 		case k == "down" || k == "j" || k == "tab":
 			f.sel = (f.sel + 1) % n
 		case k == "up" || k == "k" || k == "shift+tab":

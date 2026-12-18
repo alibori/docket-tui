@@ -33,6 +33,18 @@ const (
 	monthView
 )
 
+// uiMode is what the screen shows and who gets the keys: one at a time.
+type uiMode int
+
+const (
+	modeMain     uiMode = iota // the tab's list, or the Agenda
+	modeFilter                 // typing the text filter in the footer, over the list
+	modeDetail                 // the item popup
+	modeHelp                   // the ? popup
+	modePicker                 // the f popup
+	modeSettings               // the settings form, held in m.settings
+)
+
 type Options struct {
 	Store      *store.Store
 	Config     config.Config
@@ -54,7 +66,8 @@ type Model struct {
 	opts     Options
 	cfg      config.Config
 	srcs     []sources.Instance
-	settings *settingsForm          // nil unless the settings form is open
+	mode     uiMode
+	settings *settingsForm          // the form while mode is modeSettings, else nil
 	undo     []model.Item           // dismissed this session, newest last
 	details  map[string]detailEntry // full views fetched on open, by item id; cleared on refresh
 	scroll   int                    // first line shown in the detail popup
@@ -63,8 +76,7 @@ type Model struct {
 	presetOn [tabCount][]bool       // which presets (filters.go) are on, per tab
 	dark     bool                   // terminal background is dark
 	imgProto tea.ImageProtocol      // how the terminal draws pictures (Auto until it answers)
-	picking  bool                   // the f popup is open
-	pickSel  int                    // selected row in it
+	pickSel  int                    // selected row in the f popup
 	st       styles
 	items    []model.Item
 	syncs    map[string]store.SyncState
@@ -75,10 +87,12 @@ type Model struct {
 	sel    int       // index into selectable() in day and week views
 	now    time.Time
 
-	showDetail, showHelp, filtering bool
-	filter                          textinput.Model
+	filter textinput.Model
 
-	replying *model.Item              // the mail whose reply instructions are being typed
+	// replying is the mail whose reply instructions are being typed in the
+	// footer. Not a mode: it opens over the list or the detail popup, and
+	// esc goes back to that.
+	replying *model.Item
 	reply    textinput.Model          // those instructions
 	drafting map[string]bool          // item ids Claude is drafting a reply for
 	drafts   map[string]sources.Draft // replies drafted this session, by item id
@@ -325,8 +339,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.flash, m.flashErr = "Couldn't mark “"+msg.it.Title+"” as read: "+msg.err.Error(), true
 			return m, nil
 		}
-		if it, ok := m.selected(); ok && it.ID == msg.it.ID {
-			m.showDetail = false
+		if it, ok := m.selected(); ok && it.ID == msg.it.ID && m.mode == modeDetail {
+			m.mode = modeMain
 		}
 		m.flash, m.flashErr = "Marked “"+msg.it.Title+"” as read.", false
 		return m, m.load
@@ -350,7 +364,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.load
 	case settingsSavedMsg:
-		if m.settings == nil {
+		if m.mode != modeSettings {
 			return m, nil
 		}
 		m.settings.saving = false
@@ -366,7 +380,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// load: a deleted source's items are gone from the cache.
 		return m, tea.Batch(m.load, m.refresh(false), m.ticks())
 	case savedSecretsMsg:
-		if f := m.settings; f != nil && f.screen == scrEdit && !f.isNew && f.src.Name == msg.source {
+		if f := m.settings; m.mode == modeSettings && f.screen == scrEdit && !f.isNew && f.src.Name == msg.source {
 			for i, fd := range f.fields {
 				if msg.saved[fd.Key] {
 					f.inputs[i].Placeholder = "saved (leave empty to keep it)"
@@ -379,12 +393,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.PasteMsg: // bracketed paste arrives as one message, not as keys
 		var cmd tea.Cmd
 		switch {
-		case m.settings != nil:
+		case m.mode == modeSettings:
 			f := m.settings
 			f.inputs[f.focus], cmd = f.inputs[f.focus].Update(msg)
 		case m.replying != nil:
 			m.reply, cmd = m.reply.Update(msg)
-		case m.filtering:
+		case m.mode == modeFilter:
 			m.filter, cmd = m.filter.Update(msg)
 		}
 		return m, cmd
@@ -396,27 +410,6 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	m.flash = ""
 	if msg.String() == "ctrl+c" {
 		return m, tea.Quit
-	}
-
-	if m.settings != nil {
-		return m.settingsKey(msg)
-	}
-	if m.picking {
-		switch {
-		case key.Matches(msg, keys.Close, keys.Presets):
-			m.picking = false
-		case key.Matches(msg, keys.Down):
-			m.pickSel = min(m.pickSel+1, len(tabPresets[m.tab])-1)
-		case key.Matches(msg, keys.Up):
-			m.pickSel = max(m.pickSel-1, 0)
-		case msg.String() == "space", key.Matches(msg, keys.Open):
-			m.presetOn[m.tab][m.pickSel] = !m.presetOn[m.tab][m.pickSel]
-			m.sel = 0
-		case key.Matches(msg, keys.Quit):
-			return m, tea.Quit
-		}
-		m.clampSel()
-		return m, nil
 	}
 
 	if m.replying != nil {
@@ -433,13 +426,32 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, cmd
 	}
 
-	if m.filtering {
+	switch m.mode {
+	case modeSettings:
+		return m.settingsKey(msg)
+	case modePicker:
+		switch {
+		case key.Matches(msg, keys.Close, keys.Presets):
+			m.mode = modeMain
+		case key.Matches(msg, keys.Down):
+			m.pickSel = min(m.pickSel+1, len(tabPresets[m.tab])-1)
+		case key.Matches(msg, keys.Up):
+			m.pickSel = max(m.pickSel-1, 0)
+		case msg.String() == "space", key.Matches(msg, keys.Open):
+			m.presetOn[m.tab][m.pickSel] = !m.presetOn[m.tab][m.pickSel]
+			m.sel = 0
+		case key.Matches(msg, keys.Quit):
+			return m, tea.Quit
+		}
+		m.clampSel()
+		return m, nil
+	case modeFilter:
 		switch msg.String() {
 		case "enter":
-			m.filtering = false
+			m.mode = modeMain
 			m.filter.Blur()
 		case "esc":
-			m.filtering = false
+			m.mode = modeMain
 			m.filter.Blur()
 			m.filter.SetValue("")
 		default:
@@ -450,20 +462,20 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		m.clampSel()
 		return m, nil
-	}
-
-	switch {
-	case key.Matches(msg, keys.Quit):
-		return m, tea.Quit
-	case m.showHelp:
-		if key.Matches(msg, keys.Help, keys.Close) {
-			m.showHelp = false
+	case modeHelp:
+		switch {
+		case key.Matches(msg, keys.Quit):
+			return m, tea.Quit
+		case key.Matches(msg, keys.Help, keys.Close):
+			m.mode = modeMain
 		}
 		return m, nil
-	case m.showDetail:
+	case modeDetail:
 		switch {
+		case key.Matches(msg, keys.Quit):
+			return m, tea.Quit
 		case key.Matches(msg, keys.Close, keys.Open):
-			m.showDetail = false
+			m.mode = modeMain
 		case key.Matches(msg, keys.Down):
 			m.scroll = min(m.scroll+1, m.maxScroll())
 		case key.Matches(msg, keys.Up):
@@ -486,11 +498,14 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
+	// modeMain
 	switch {
+	case key.Matches(msg, keys.Quit):
+		return m, tea.Quit
 	case key.Matches(msg, keys.Help):
-		m.showHelp = true
+		m.mode = modeHelp
 	case key.Matches(msg, keys.Settings):
-		m.settings = newSettings()
+		m.mode, m.settings = modeSettings, newSettings()
 		return m, nil
 	case key.Matches(msg, keys.Day):
 		m.setView(dayView)
@@ -512,7 +527,7 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if m.inMonth() {
 			m.setView(dayView)
 		} else if it, ok := m.selected(); ok {
-			m.showDetail, m.scroll, m.expanded = true, 0, false
+			m.mode, m.scroll, m.expanded = modeDetail, 0, false
 			return m, m.loadDetails(it)
 		}
 	case key.Matches(msg, keys.Close):
@@ -534,14 +549,14 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.details = map[string]detailEntry{}
 		return m, m.refresh(true)
 	case key.Matches(msg, keys.Presets):
-		m.picking, m.pickSel = true, 0
+		m.mode, m.pickSel = modePicker, 0
 		return m, nil
 	case key.Matches(msg, keys.NextTab):
 		m.setTab((m.tab + 1) % tabCount)
 	case key.Matches(msg, keys.PrevTab):
 		m.setTab((m.tab + tabCount - 1) % tabCount)
 	case key.Matches(msg, keys.Filter):
-		m.filtering = true
+		m.mode = modeFilter
 		return m, m.filter.Focus()
 	case key.Matches(msg, keys.Toggle):
 		m.setTab(tabKind(msg.String()[0] - '1'))
@@ -551,9 +566,9 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 // setView switches the Agenda view; d, w and m always lead to the Agenda.
-func (m *Model) setView(v viewKind) { m.tab, m.view, m.sel, m.showDetail = tabAgenda, v, 0, false }
+func (m *Model) setView(v viewKind) { m.tab, m.view, m.sel = tabAgenda, v, 0 }
 
-func (m *Model) setTab(t tabKind) { m.tab, m.sel, m.showDetail = t, 0, false }
+func (m *Model) setTab(t tabKind) { m.tab, m.sel = t, 0 }
 
 // inMonth reports whether the Agenda's month grid is showing.
 func (m Model) inMonth() bool { return m.tab == tabAgenda && m.view == monthView }
@@ -771,7 +786,9 @@ func (m *Model) dismiss() tea.Cmd {
 		return nil
 	}
 	m.undo = append(m.undo, it)
-	m.showDetail = false
+	if m.mode == modeDetail {
+		m.mode = modeMain
+	}
 	st := m.opts.Store
 	return func() tea.Msg {
 		if err := st.Dismiss(it.ID, time.Now()); err != nil {

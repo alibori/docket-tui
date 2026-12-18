@@ -63,7 +63,7 @@ func (m Model) headerH() int { return strings.Count(m.logoBlock(), "\n") + 1 + 3
 // logoImage places the wordmark picture, or nothing when text is used or a
 // popup covers the header.
 func (m Model) logoImage() []tea.Image {
-	if !m.pictureLogo() || m.settings != nil || m.showHelp || m.showDetail || m.picking || m.w < minW {
+	if !m.pictureLogo() || (m.mode != modeMain && m.mode != modeFilter) || m.w < minW {
 		return nil
 	}
 	img := logoDark

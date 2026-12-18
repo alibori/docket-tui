@@ -47,16 +47,16 @@ func (m Model) render() string {
 	}
 	bodyH := max(1, m.h-2)
 	var body string
-	switch {
-	case m.settings != nil:
+	switch m.mode {
+	case modeSettings:
 		body = m.settingsView(bodyH)
-	case m.picking:
+	case modePicker:
 		body = m.pickerView(bodyH)
-	case m.showHelp:
+	case modeHelp:
 		body = m.helpView(bodyH)
-	case m.showDetail:
+	case modeDetail:
 		body = m.detailView(bodyH)
-	default:
+	default: // main, filter
 		body = m.panes(bodyH)
 	}
 	return block(body, m.w, bodyH) + "\n" + m.statusBar() + "\n" + m.footer()
@@ -106,7 +106,7 @@ func (m Model) header(w int) string {
 	if on := m.activePresets(); len(on) > 0 {
 		right = append(right, m.st.muted.Render("Filters: ")+m.st.text.Render(strings.Join(on, ", ")))
 	}
-	if f := m.filter.Value(); f != "" && !m.filtering {
+	if f := m.filter.Value(); f != "" && m.mode != modeFilter {
 		right = append(right, m.st.active.Render("“"+f+"”")+" "+m.hint("esc", "clear"))
 	}
 	right = append(right, m.hint("f", "filters")+" ")
@@ -317,7 +317,7 @@ func (m Model) footer() string {
 	switch {
 	case m.replying != nil:
 		return " " + m.st.title.Render("Reply instructions for Claude ") + m.reply.View() + "  " + m.hint("enter", "save draft") + "  " + m.hint("esc", "cancel")
-	case m.filtering:
+	case m.mode == modeFilter:
 		return " " + m.st.title.Render("Filter ") + m.filter.View() + "  " + m.hint("enter", "apply") + "  " + m.hint("esc", "clear")
 	case m.flash != "":
 		st := m.st.soft

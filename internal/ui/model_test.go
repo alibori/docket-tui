@@ -273,7 +273,7 @@ func TestDismissUndoAndEmptyStates(t *testing.T) {
 		var cmd tea.Cmd
 		m, cmd = m.Update(msg)
 		for range 3 { // a few hops: enough for dismiss → load
-			if cmd == nil || m.(Model).filtering { // typing only schedules cursor blinks
+			if cmd == nil || m.(Model).mode == modeFilter { // typing only schedules cursor blinks
 				return
 			}
 			next := cmd()
