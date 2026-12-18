@@ -173,9 +173,9 @@ func (m Model) detailContent(w int) []string {
 	case e.loading:
 		return append(m.detailLines(it, w), "", m.st.muted.Render("Loading description and comments…"))
 	case e.err != nil && it.Kind == model.KindMessage:
-		return append(m.detailLines(it, w), "", m.st.err.Width(w).Render("Couldn't load the message: "+e.err.Error()))
+		return append(m.detailLines(it, w), "", m.st.err.Width(w).Render("Couldn't load the message: "+model.Clean(e.err.Error(), false)))
 	case e.err != nil:
-		return append(m.detailLines(it, w), "", m.st.err.Width(w).Render("Couldn't load the description and comments: "+e.err.Error()))
+		return append(m.detailLines(it, w), "", m.st.err.Width(w).Render("Couldn't load the description and comments: "+model.Clean(e.err.Error(), false)))
 	case it.Kind == model.KindMessage:
 		return m.mailContent(it, e.d, w)
 	}

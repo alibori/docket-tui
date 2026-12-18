@@ -93,4 +93,7 @@ func TestClean(t *testing.T) {
 	if got := Clean("a\nb\x1b", true); got != "a\nb" {
 		t.Errorf("multiline: %q", got)
 	}
+	if got := Clean("invoice\u202Efdp.exe\u2066x\u2069", false); got != "invoicefdp.exex" {
+		t.Errorf("bidi overrides: %q", got)
+	}
 }

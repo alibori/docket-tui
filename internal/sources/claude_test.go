@@ -3,7 +3,9 @@ package sources
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -231,7 +233,7 @@ func TestClaudeCommand(t *testing.T) {
 	}
 	h := settings.Hooks.PreToolUse[0]
 	if h.Matcher != "*" || h.Hooks[0].Type != "command" ||
-		h.Hooks[0].Command != `'/opt/my apps/docket' --guard 'mcp__claude_ai_Gmail__search_threads,mcp__claude_ai_Gmail__get_thread'` {
+		h.Hooks[0].Command != `'/opt/my apps/docket' --guard 'mcp__claude_ai_Gmail__search_threads,mcp__claude_ai_Gmail__get_thread' || exit 2` {
 		t.Errorf("guard hook = %+v", h)
 	}
 
@@ -524,12 +526,14 @@ func TestClaudeMarkRead(t *testing.T) {
 // A thread too long for Claude's context is saved to a file by Claude Code;
 // docket reads that file (then deletes it) instead of showing the note.
 func TestClaudeReadLongThread(t *testing.T) {
-	saved := filepath.Join(t.TempDir(), "projects", "-x-docket", "s1", "tool-results", "mcp-claude_ai_Gmail-get_thread-abc.txt")
+	cfgDir := t.TempDir()
+	saved := filepath.Join(cfgDir, "projects", "-x-docket", "s1", "tool-results", "mcp-claude_ai_Gmail-get_thread-abc.txt")
 	os.MkdirAll(filepath.Dir(saved), 0o700)
 	os.WriteFile(saved, []byte(`{"messages":[{"sender":"a@b.c","subject":"Long","plaintextBody":"`+strings.Repeat("x", 600000)+`"}]}`), 0o600)
 	note := "Error: result (510,296 characters) exceeds maximum allowed tokens. Output has been saved to " + saved + ".\nFormat: JSON with schema: {id: string}"
 	events := append([]string{initOK}, toolEvents("mcp__claude_ai_Gmail__get_thread", `{"threadId":"t1"}`, note, false)...)
 	c, dir := fakeClaude(t, authOK, append(events, string(outer("done", false)))...)
+	c.Env = []string{"CLAUDE_CONFIG_DIR=" + cfgDir}
 	// Like Claude Code: the saved copy is gone once claude has exited.
 	os.WriteFile(filepath.Join(dir, "hang"), nil, 0o600)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -556,8 +560,9 @@ func TestClaudeReadLongThread(t *testing.T) {
 		"Error: result (9 characters) exceeds. Output has been saved to /home/me/projects/../../etc/tool-results/x.txt.",
 		"Error: result (9 characters) exceeds. Output has been saved to /etc/tool-results/x.txt.",
 		"Some email body that says: saved to /home/me/projects/p/tool-results/x.txt",
+		"Error: result (9 characters) exceeds. Output has been saved to /home/me/work/projects/p/tool-results/x.txt.", // not claude's folder
 	} {
-		if p, ok := savedOutput(bad); ok {
+		if p, ok := savedOutput(bad, "/home/me"); ok {
 			t.Errorf("accepted %q", p)
 		}
 	}
@@ -580,5 +585,14 @@ func TestStripQuoted(t *testing.T) {
 		if got := stripQuoted(in); got != want {
 			t.Errorf("stripQuoted(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// A guard that can't run blocks: Claude Code only blocks on exit status 2.
+func TestGuardCommandFailsClosed(t *testing.T) {
+	err := exec.Command("sh", "-c", guardCommand(filepath.Join(t.TempDir(), "gone"), "mcp__x__get", "")).Run()
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) || ee.ExitCode() != 2 {
+		t.Errorf("missing guard binary: %v, want exit status 2", err)
 	}
 }

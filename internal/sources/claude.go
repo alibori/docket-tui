@@ -169,12 +169,15 @@ func (c Claude) run(ctx context.Context, prompt, mdl string, allowed []string, p
 	return result, calls, err
 }
 
+// guardCommand is the hook's shell command. Claude Code blocks a call only
+// on exit status 2 and lets any other failure through, so a guard that
+// can't run at all (binary moved or deleted) must still block: || exit 2.
 func guardCommand(guard, tools, pin string) string {
 	cmd := shellQuote(guard) + " --guard " + shellQuote(tools)
 	if pin != "" {
 		cmd += " --guard-pin " + shellQuote(pin)
 	}
-	return cmd
+	return cmd + " || exit 2"
 }
 
 func (c Claude) command(ctx context.Context, args ...string) *exec.Cmd {
@@ -245,6 +248,7 @@ func stream(cmd *exec.Cmd) ([]byte, map[string][]toolCall, error) {
 		i    int
 	}
 	byID := map[string]ref{} // tool_use id → its call
+	dir := claudeDir(cmd.Env)
 	for sc.Scan() {
 		var ev struct {
 			Type         string `json:"type"`
@@ -287,7 +291,7 @@ func stream(cmd *exec.Cmd) ([]byte, map[string][]toolCall, error) {
 					res := contentText(c.Content)
 					// Too long for the context: Claude Code saved it to a file that
 					// it deletes on exit, so read it now, while claude still runs.
-					if path, saved := savedOutput(res); saved {
+					if path, saved := savedOutput(res, dir); saved {
 						if full, err := takeSaved(path); err == nil {
 							res = full
 						} else {
@@ -423,7 +427,7 @@ func parseClaude(out []byte, now time.Time) ([]model.Item, error) {
 	for _, raw := range raws {
 		it, err := claudeItem(raw, now)
 		if err != nil {
-			slog.Warn("claude: dropped element", "err", err, "element", string(raw))
+			slog.Warn("claude: dropped element", "err", err) // not the element: it is your mail
 			continue
 		}
 		if !seen[it.ID] {
@@ -545,8 +549,5 @@ func parseDue(s string) (time.Time, error) {
 
 func firstLine(s string) string {
 	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
-	if len(s) > 120 {
-		s = s[:120] + "…"
-	}
-	return s
+	return clipRunes(s, 120) // by runes: never half a character
 }

@@ -984,6 +984,20 @@ func TestDismissedPopup(t *testing.T) {
 	}
 }
 
+// Error text from outside (a Jira message, a program's stderr) reaches the
+// screen without its terminal escapes.
+func TestErrorTextCleaned(t *testing.T) {
+	st, _ := store.Open(":memory:")
+	defer st.Close()
+	var m tea.Model = New(Options{Store: st, Config: config.Defaults(),
+		Sources: func(config.Config) ([]sources.Instance, error) { return sources.DemoInstances(), nil }})
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	m, _ = m.Update(flashMsg("HTTP 400: \x1b]0;pwned\a\x1b[2J"))
+	if s := m.View().Content; strings.Contains(s, "\x1b]0;") || strings.Contains(s, "\x1b[2J") || !strings.Contains(ansi.Strip(s), "HTTP 400: ]0;pwned[2J") {
+		t.Errorf("flash not cleaned:\n%q", s)
+	}
+}
+
 // Left open overnight, the Day view of today moves on to the new today.
 func TestMidnight(t *testing.T) {
 	st, _ := store.Open(":memory:")

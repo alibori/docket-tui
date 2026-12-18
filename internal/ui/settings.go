@@ -13,6 +13,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/alibori/docket-tui/internal/config"
+	"github.com/alibori/docket-tui/internal/model"
 	"github.com/alibori/docket-tui/internal/sources"
 )
 
@@ -350,7 +351,7 @@ func (m Model) settingsView(h int) string {
 	case f.saving:
 		lines = append(lines, "", m.st.soft.Render("Saving…"))
 	case f.err != "":
-		lines = append(lines, "", m.st.err.Width(textW).Render(f.err))
+		lines = append(lines, "", m.st.err.Width(textW).Render(model.Clean(f.err, false)))
 	}
 	box := m.st.box.Render(strings.Join(lines, "\n"))
 	return lipgloss.Place(m.w, h, lipgloss.Center, lipgloss.Center, box)

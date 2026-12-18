@@ -342,7 +342,7 @@ func (m Model) sourcesBlock(w int) string {
 		}
 		lines = append(lines, line)
 		if s.Err != "" {
-			lines = append(lines, m.st.err.PaddingLeft(2).Width(w).Render(s.Err))
+			lines = append(lines, m.st.err.PaddingLeft(2).Width(w).Render(model.Clean(s.Err, false)))
 		}
 	}
 	return strings.Join(lines, "\n")
@@ -426,7 +426,7 @@ func (m Model) footer() string {
 		if m.flashErr {
 			st = m.st.err
 		}
-		return ansi.Truncate(" "+st.Render(m.flash), m.w, "…")
+		return ansi.Truncate(" "+st.Render(model.Clean(m.flash, false)), m.w, "…")
 	}
 	var hints []string
 	switch m.mode {

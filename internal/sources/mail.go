@@ -55,7 +55,7 @@ func (c Claude) Details(ctx context.Context, ref string) (Details, error) {
 	if err != nil {
 		return Details{}, err
 	}
-	if _, ok := savedOutput(got.Result); ok { // stream couldn't read the saved copy (logged)
+	if _, ok := savedOutput(got.Result, claudeDir(childEnv(os.Environ(), c.Env))); ok { // stream couldn't read the saved copy (logged)
 		return Details{}, errors.New("the thread was too long for Claude and its saved copy couldn't be read")
 	}
 	return parseThread(got.Result), nil
@@ -65,16 +65,31 @@ func (c Claude) Details(ctx context.Context, ref string) (Details, error) {
 // result then only says where it is.
 var savedPath = regexp.MustCompile(`saved to (/\S+/tool-results/[A-Za-z0-9_.-]+\.txt)`)
 
-// savedOutput is the saved file named in a tool result, if that is what it is.
-func savedOutput(result string) (string, bool) {
+// savedOutput is the saved file named in a tool result, if that is what it
+// is. docket reads and then deletes that file, so it must be inside
+// claude's own projects folder under dir (see claudeDir): a path that
+// mail content managed to put there can't point anywhere else.
+func savedOutput(result, dir string) (string, bool) {
 	if !strings.HasPrefix(result, "Error: result (") {
 		return "", false
 	}
 	m := savedPath.FindStringSubmatch(result)
-	if m == nil || filepath.Clean(m[1]) != m[1] || !strings.Contains(m[1], "/projects/") {
+	if m == nil || filepath.Clean(m[1]) != m[1] || !strings.HasPrefix(m[1], filepath.Join(dir, "projects")+"/") {
 		return "", false
 	}
 	return m[1], true
+}
+
+// claudeDir is where a claude run with environment env keeps its files:
+// $CLAUDE_CONFIG_DIR (the last one set wins, as for the child), else ~/.claude.
+func claudeDir(env []string) string {
+	for i := len(env) - 1; i >= 0; i-- {
+		if v, ok := strings.CutPrefix(env[i], "CLAUDE_CONFIG_DIR="); ok && v != "" {
+			return filepath.Clean(v)
+		}
+	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".claude")
 }
 
 // maxSaved caps a saved tool result docket will read.

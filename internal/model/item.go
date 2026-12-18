@@ -48,8 +48,9 @@ const (
 )
 
 // Clean removes control characters (ESC included, so no terminal escape
-// sequences) from text that came from outside. Newlines are kept only if
-// multiline; tabs become spaces.
+// sequences) and bidirectional overrides (which can make text read in
+// another order than it is) from text that came from outside. Newlines are
+// kept only if multiline; tabs become spaces.
 func Clean(s string, multiline bool) string {
 	return strings.Map(func(r rune) rune {
 		switch {
@@ -57,7 +58,8 @@ func Clean(s string, multiline bool) string {
 			return r
 		case r == '\t' || r == '\n' || r == '\r':
 			return ' '
-		case r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f):
+		case r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f),
+			r >= 0x202a && r <= 0x202e, r >= 0x2066 && r <= 0x2069:
 			return -1
 		}
 		return r
