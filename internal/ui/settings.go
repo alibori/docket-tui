@@ -234,7 +234,8 @@ func (m Model) saveSource() tea.Cmd {
 			return nil
 		}
 	}
-	cfg := config.Config{Sources: append([]config.Source(nil), m.cfg.Sources...)}
+	cfg := m.cfg
+	cfg.Sources = append([]config.Source(nil), m.cfg.Sources...)
 	if _, i := cfg.Find(src.Name); i >= 0 {
 		cfg.Sources[i] = src
 	} else {
@@ -270,7 +271,8 @@ func applied(cfg config.Config, build func(config.Config) ([]sources.Instance, e
 // deleteSource removes src from the config, its secrets from the keyring
 // and its items, sync state and dismissals from the cache.
 func (m Model) deleteSource(src config.Source) tea.Cmd {
-	cfg := config.Config{}
+	cfg := m.cfg
+	cfg.Sources = nil
 	for _, s := range m.cfg.Sources {
 		if s.Name != src.Name {
 			cfg.Sources = append(cfg.Sources, s)

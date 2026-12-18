@@ -190,3 +190,43 @@ func TestCheckName(t *testing.T) {
 		}
 	}
 }
+
+func TestThemeRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := Save(path, Config{Theme: "mine", Sources: Defaults().Sources}); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := Load(path)
+	if err != nil || got.Theme != "mine" || len(got.Sources) != 1 {
+		t.Errorf("got %+v err=%v", got, err)
+	}
+}
+
+func TestLoadTheme(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "themes"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, body string) {
+		if err := os.WriteFile(filepath.Join(dir, "themes", name+".toml"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("ok", "accent = \"#00ff00\"\nsources = [\"#111\", \"#222222\"]\n")
+	write("typo", "acent = \"#00ff00\"\n")
+	write("bad", "accent = \"red\"\n")
+	write("badsrc", "sources = [\"#111\", \"\"]\n")
+
+	if th, err := LoadTheme(dir, ""); err != nil || !reflect.DeepEqual(th, Theme{}) {
+		t.Errorf("built-in: %+v %v", th, err)
+	}
+	th, err := LoadTheme(dir, "ok")
+	if err != nil || th.Accent != "#00ff00" || th.Text != "" || len(th.Sources) != 2 {
+		t.Errorf("ok: %+v %v", th, err)
+	}
+	for _, name := range []string{"typo", "bad", "badsrc", "missing", "../ok"} {
+		if _, err := LoadTheme(dir, name); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+}

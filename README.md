@@ -69,6 +69,30 @@ lost) and applies the change at once. The first run writes a commented
 config with mode 0600 and a `github` source. A source with a problem is
 left out and named in the footer.
 
+### Themes
+
+docket ships one theme, which follows your terminal's light or dark
+background. To make your own, add `themes/<name>.toml` next to
+`config.toml`, set `theme = "<name>"` in `config.toml` and restart. A theme
+lists only the colours it changes (`"#rrggbb"`, used in light and dark);
+everything else keeps the built-in value. The built-in theme, as light /
+dark, with every key a theme can set:
+
+```toml
+text     = "#18181b"  # / "#fcfcfc"  text
+soft     = "#343434"  # / "#e4e4e7"  secondary text
+muted    = "#5b5b5b"  # / "#b0b0b0"  hints, metadata
+line     = "#e4e4e7"  # / "#343434"  rules and borders
+selected = "#f3f3f3"  # / "#1f1f21"  selected row background
+accent   = "#e93f40"  #              active view, today, errors
+# given to the sources in order, then again from the start
+sources  = ["#4169e2", "#8b5bd6", "#e49024", "#1f8a4c", "#0e7c86", "#c2337a"]
+# (dark green, teal, pink: "#3fbf74", "#2fb5c0", "#e86aa6")
+```
+
+A missing or broken theme is named in the footer and docket uses the
+built-in one.
+
 Tokens are never written to the file: they are kept in the OS keyring
 (GNOME Keyring / KWallet via Secret Service, macOS Keychain) as
 `<name>.<key>`, and `$DOCKET_<NAME>_<KEY>` overrides them (e.g.
@@ -407,8 +431,9 @@ ones you dismissed this session, `docket --reset-dismissed` brings back all.
   "Yours") and Inbox (newest first). Several sources of one kind share a
   tab, and then each row is labelled with its source. Item ids are
   `<source name>:<the source's own id>`. `d w m` always go to the Agenda.
-- **Source colours** come from a fixed cycle (blue, purple, orange, green,
-  teal, pink), given to the sources in the order they are configured.
+- **Source colours** come from the theme's cycle (built-in: blue, purple,
+  orange, green, teal, pink), given to the sources in the order they are
+  configured.
 - **Filters** (`f`) are fixed presets per tab; an item must pass every one
   that is on, plus the `/` text filter (shared by all tabs). Agenda: Hide
   finished, Needs me, Overdue + today, In progress, Has due date. Issues:

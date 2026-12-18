@@ -54,7 +54,8 @@ type Options struct {
 	// with problems are left out and named in the error.
 	Sources func(config.Config) ([]sources.Instance, error)
 	Env     sources.Env // what building a source needs (the settings form checks them)
-	Notice  string      // shown in the footer until the first key press
+	Theme   config.Theme
+	Notice  string // shown in the footer until the first key press
 	// Ctx is cancelled when docket quits: running syncs (and the claude
 	// process) stop. Jobs counts them so main can wait for that.
 	Ctx       context.Context
@@ -173,7 +174,7 @@ func New(opts Options) Model {
 		opts:     opts,
 		cfg:      opts.Config,
 		srcs:     srcs,
-		st:       newStyles(true, names(srcs)),
+		st:       newStyles(true, opts.Theme, names(srcs)),
 		syncs:    map[string]store.SyncState{},
 		running:  map[string]bool{},
 		details:  map[string]detailEntry{},
@@ -302,7 +303,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case tea.BackgroundColorMsg:
 		m.dark = msg.IsDark()
-		m.st = newStyles(msg.IsDark(), names(m.srcs))
+		m.st = newStyles(msg.IsDark(), m.opts.Theme, names(m.srcs))
 		return m, nil
 	case loadedMsg:
 		if msg.err != nil {
@@ -374,7 +375,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.cfg, m.srcs = msg.cfg, msg.srcs
 		m.settings.screen, m.settings.sel = scrList, 0 // back to the list, to add or edit more
-		m.st = newStyles(m.dark, names(m.srcs))
+		m.st = newStyles(m.dark, m.opts.Theme, names(m.srcs))
 		m.flash, m.flashErr = "Settings saved.", false
 		m.tickGen++ // timers start over with the new sources and intervals
 		// load: a deleted source's items are gone from the cache.

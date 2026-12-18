@@ -62,6 +62,10 @@ func run() error {
 	}
 	env := sources.Env{Exe: exe, StateDir: config.StateDir()}
 	opts := ui.Options{Config: cfg, ConfigPath: cfgPath, Env: env, Sources: buildSources(*demo, env)}
+	if opts.Theme, err = config.LoadTheme(config.Dir(), cfg.Theme); err != nil {
+		slog.Warn("theme", "err", err)
+		opts.Notice, opts.NoticeErr = err.Error()+". Using the built-in theme.", true
+	}
 	if created {
 		opts.Notice, opts.NoticeErr = "Welcome! Press s to add sources (Jira, mail…). GitHub uses your gh login.", false
 	}

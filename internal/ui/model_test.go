@@ -11,6 +11,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/zalando/go-keyring"
 
@@ -783,5 +784,14 @@ func TestTwoSourcesOneTab(t *testing.T) {
 	m, _ = m.Update(tea.KeyPressMsg{Text: "3", Code: '3'}) // one source only: no label column
 	if s := ansi.Strip(m.View().Content); strings.Contains(s, "GitHub   acme") {
 		t.Errorf("Code tab:\n%s", s)
+	}
+}
+
+// A theme changes only the colours it sets.
+func TestPaletteTheme(t *testing.T) {
+	base := newPalette(true, config.Theme{})
+	p := newPalette(true, config.Theme{Accent: "#00ff00", Sources: []string{"#111111"}})
+	if p.accent != lipgloss.Color("#00ff00") || p.fg != base.fg || len(p.sources) != 1 {
+		t.Errorf("accent %v fg %v sources %d", p.accent, p.fg, len(p.sources))
 	}
 }

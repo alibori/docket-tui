@@ -32,6 +32,7 @@ type Source struct {
 }
 
 type Config struct {
+	Theme   string   // a file in Dir()/themes, without .toml; "" = the built-in one
 	Sources []Source // in file order
 }
 
@@ -202,6 +203,7 @@ func Load(path string) (cfg Config, created bool, err error) {
 		return cfg, true, Save(path, cfg)
 	}
 	var raw struct {
+		Theme                string
 		Sources              map[string]map[string]any `toml:"sources"`
 		Jira, GitHub, Claude map[string]any
 	}
@@ -213,6 +215,7 @@ func Load(path string) (cfg Config, created bool, err error) {
 		cfg = migrate(raw.Jira, raw.GitHub, raw.Claude)
 		return cfg, false, saveMigrated(path, cfg)
 	}
+	cfg.Theme = raw.Theme
 	for _, k := range md.Keys() { // file order, which md.Keys keeps
 		if len(k) != 2 || k[0] != "sources" || slices.ContainsFunc(cfg.Sources, func(s Source) bool { return s.Name == k[1] }) {
 			continue
@@ -292,7 +295,14 @@ func Save(path string, cfg Config) error {
 	b.WriteString(`#
 # Tokens are never written here: they are kept in your OS keyring (set them
 # with "s"), or come from $DOCKET_<NAME>_<KEY>, e.g. DOCKET_WORK_JIRA_API_TOKEN.
+#
+# theme: "" for the built-in colours, or the name of a file in the themes
+# folder next to this one, e.g. "mine" for themes/mine.toml. A theme lists
+# only the colours it changes, as "#rrggbb"; the rest stay built-in. Keys:
+# text, soft, muted, line, selected, accent, and sources (a list, given to
+# the sources in order). See the README for the built-in values.
 `)
+	fmt.Fprintf(&b, "theme = %s\n", quote(cfg.Theme))
 	for _, s := range cfg.Sources {
 		t, _ := sources.TypeNamed(s.Type)
 		fmt.Fprintf(&b, "\n[sources.%s]\ntype = %s\n", s.Name, quote(s.Type))

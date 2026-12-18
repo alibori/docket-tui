@@ -5,10 +5,12 @@ import (
 
 	"charm.land/lipgloss/v2"
 
+	"github.com/alibori/docket-tui/internal/config"
 	"github.com/alibori/docket-tui/internal/model"
 )
 
-// palette holds docket's colours (light, dark). The terminal's own
+// palette holds docket's colours: the built-in theme (light, dark) with a
+// user theme's colours, used in both, over it. The terminal's own
 // background stays as the ground; we never paint it.
 type palette struct {
 	fg, fgSoft, muted, line, selBg, accent color.Color
@@ -16,10 +18,10 @@ type palette struct {
 	sources []color.Color
 }
 
-func newPalette(isDark bool) palette {
+func newPalette(isDark bool, th config.Theme) palette {
 	ld := lipgloss.LightDark(isDark)
 	c := lipgloss.Color
-	return palette{
+	p := palette{
 		fg:     ld(c("#18181b"), c("#fcfcfc")), // text
 		fgSoft: ld(c("#343434"), c("#e4e4e7")), // secondary text
 		muted:  ld(c("#5b5b5b"), c("#b0b0b0")), // hints, metadata
@@ -35,6 +37,19 @@ func newPalette(isDark bool) palette {
 			ld(c("#c2337a"), c("#e86aa6")), // pink
 		},
 	}
+	for dst, v := range map[*color.Color]string{&p.fg: th.Text, &p.fgSoft: th.Soft, &p.muted: th.Muted,
+		&p.line: th.Line, &p.selBg: th.Selected, &p.accent: th.Accent} {
+		if v != "" {
+			*dst = c(v)
+		}
+	}
+	if len(th.Sources) > 0 {
+		p.sources = nil
+		for _, v := range th.Sources {
+			p.sources = append(p.sources, c(v))
+		}
+	}
+	return p
 }
 
 type styles struct {
@@ -47,8 +62,8 @@ type styles struct {
 
 // newStyles builds the styles; names are the configured sources, in order,
 // which get the source colours in turn.
-func newStyles(isDark bool, names []string) styles {
-	t := newPalette(isDark)
+func newStyles(isDark bool, th config.Theme, names []string) styles {
+	t := newPalette(isDark, th)
 	s := lipgloss.NewStyle()
 	src := map[string]color.Color{}
 	for i, n := range names {
