@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"os"
 	"os/exec"
 	"strings"
@@ -27,10 +28,16 @@ type GitHub struct {
 	BaseURL string
 }
 
-func githubToken(ctx context.Context) (string, error) {
+// githubToken is gh's token for the host of apiURL ("" = github.com), else
+// $GITHUB_TOKEN.
+func githubToken(ctx context.Context, apiURL string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "gh", "auth", "token").Output()
+	args := []string{"auth", "token"}
+	if u, err := url.Parse(apiURL); apiURL != "" && err == nil && u.Hostname() != "" {
+		args = append(args, "--hostname", u.Hostname()) // else gh answers with its github.com token
+	}
+	out, err := exec.CommandContext(ctx, "gh", args...).Output()
 	if tok := strings.TrimSpace(string(out)); err == nil && tok != "" {
 		return tok, nil
 	}
@@ -45,7 +52,7 @@ func githubToken(ctx context.Context) (string, error) {
 func (g GitHub) Fetch(ctx context.Context, _ time.Time) ([]model.Item, error) {
 	tokenFn := g.Token
 	if tokenFn == nil {
-		tokenFn = githubToken
+		tokenFn = func(ctx context.Context) (string, error) { return githubToken(ctx, g.BaseURL) }
 	}
 	tok, err := tokenFn(ctx)
 	if err != nil {

@@ -118,3 +118,18 @@ func TestGitHubNoToken(t *testing.T) {
 		t.Fatal("want error without token")
 	}
 }
+
+// With an Enterprise API URL, gh is asked for that host's token.
+func TestGitHubTokenHost(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "gh"), []byte("#!/bin/sh\necho \"tok $*\"\n"), 0o755)
+	t.Setenv("PATH", dir)
+	for api, want := range map[string]string{
+		"":                                   "tok auth token",
+		"https://github.example.com/api/v3/": "tok auth token --hostname github.example.com",
+	} {
+		if got, err := githubToken(context.Background(), api); err != nil || got != want {
+			t.Errorf("%q: %q, %v; want %q", api, got, err, want)
+		}
+	}
+}
