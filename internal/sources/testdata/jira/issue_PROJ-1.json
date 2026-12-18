@@ -1,0 +1,39 @@
+{
+  "key": "PROJ-1",
+  "fields": {
+    "issuetype": {"name": "Bug"},
+    "reporter": {"displayName": "Carol Vidal"},
+    "assignee": {"displayName": "Alex B."},
+    "labels": ["safari", "auth"],
+    "created": "2026-12-10T09:00:00.000+0100",
+    "customfield_10021": [{"id": 37, "name": "Sprint 12", "state": "active"}],
+    "description": {
+      "type": "doc", "version": 1,
+      "content": [
+        {"type": "paragraph", "content": [
+          {"type": "text", "text": "Login loops on Safari 18 after "},
+          {"type": "mention", "attrs": {"text": "@Iván"}},
+          {"type": "text", "text": "'s change.\u001b[2J"}
+        ]},
+        {"type": "heading", "attrs": {"level": 3}, "content": [{"type": "text", "text": "Steps"}]},
+        {"type": "orderedList", "content": [
+          {"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Open the app"}]}]},
+          {"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Log in"}]}]}
+        ]},
+        {"type": "bulletList", "content": [
+          {"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "See "}, {"type": "inlineCard", "attrs": {"url": "https://example.com/log"}}]}]}
+        ]},
+        {"type": "mediaSingle", "content": [{"type": "media", "attrs": {"id": "x"}}]}
+      ]
+    },
+    "comment": {
+      "total": 5,
+      "comments": [
+        {"author": {"displayName": "Old One"}, "created": "2026-12-11T09:00:00.000+0100", "body": {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "first"}]}]}},
+        {"author": {"displayName": "Carol Vidal"}, "created": "2026-12-12T09:00:00.000+0100", "body": {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Still happening"}]}]}},
+        {"author": {"displayName": "Iván F."}, "created": "2026-12-15T10:30:00.000+0100", "body": {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Can you check"}, {"type": "hardBreak"}, {"type": "text", "text": "the cookie flags?"}]}]}},
+        {"author": {"displayName": "Carol Vidal"}, "created": "2026-12-16T17:00:00.000+0100", "body": {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Blocking the release."}]}]}}
+      ]
+    }
+  }
+}

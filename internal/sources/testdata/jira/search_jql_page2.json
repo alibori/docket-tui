@@ -1,0 +1,17 @@
+{
+  "issues": [
+    {
+      "id": "10003", "key": "PROJ-3",
+      "fields": {"summary": "Upgrade the framework", "status": {"name": "Backlog"}, "priority": null, "duedate": null, "updated": "2026-12-01T09:00:00.000+0100", "customfield_10021": null}
+    },
+    {
+      "id": "20009", "key": "OPS-9",
+      "fields": {
+        "summary": "Rotate staging certificates", "status": {"name": "Selected for Development"}, "priority": {"id": "10000", "name": "P1"},
+        "duedate": null, "updated": "2026-12-17T08:30:00.000+0100",
+        "customfield_10021": [{"id": 40, "name": "Ops sprint 3", "state": "future", "endDate": "2027-01-05T08:00:00.000Z"}]
+      }
+    }
+  ],
+  "isLast": true
+}

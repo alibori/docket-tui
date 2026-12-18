@@ -1,0 +1,31 @@
+{
+  "issues": [
+    {
+      "id": "10001", "key": "PROJ-1",
+      "fields": {
+        "summary": "Fix login redirect loop",
+        "status": {"name": "In Progress", "statusCategory": {"key": "indeterminate"}},
+        "priority": {"id": "2", "name": "High"},
+        "duedate": "2026-12-20",
+        "updated": "2026-12-16T10:15:30.000+0100",
+        "customfield_10021": [{"id": 37, "name": "Sprint 12", "state": "active", "endDate": "2026-12-22T08:00:00.000Z"}]
+      }
+    },
+    {
+      "id": "10002", "key": "PROJ-2",
+      "fields": {
+        "summary": "Export invoices as CSV",
+        "status": {"name": "To Do", "statusCategory": {"key": "new"}},
+        "priority": {"id": "3", "name": "Medium"},
+        "duedate": null,
+        "updated": "2026-12-15T18:00:00.000+0100",
+        "customfield_10021": [
+          {"id": 36, "name": "Sprint 11", "state": "closed", "endDate": "2026-12-08T08:00:00.000Z"},
+          {"id": 37, "name": "Sprint 12", "state": "active", "endDate": "2026-12-22T08:00:00.000Z"}
+        ]
+      }
+    }
+  ],
+  "nextPageToken": "tok-2",
+  "isLast": false
+}

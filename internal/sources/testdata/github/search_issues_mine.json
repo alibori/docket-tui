@@ -1,0 +1,10 @@
+{
+  "total_count": 4,
+  "incomplete_results": false,
+  "items": [
+    {"repository_url": "https://api.github.com/repos/acme/web", "html_url": "https://github.com/acme/web/pull/88", "number": 88, "title": "Dark mode toggle", "state": "open", "draft": false, "updated_at": "2026-12-17T08:00:00Z", "pull_request": {}},
+    {"repository_url": "https://api.github.com/repos/acme/app", "html_url": "https://github.com/acme/app/pull/301", "number": 301, "title": "Offline sync", "state": "open", "draft": false, "updated_at": "2026-12-17T07:00:00Z", "pull_request": {}},
+    {"repository_url": "https://api.github.com/repos/acme/app", "html_url": "https://github.com/acme/app/pull/302", "number": 302, "title": "Spike: new router", "state": "open", "draft": true, "updated_at": "2026-12-16T07:00:00Z", "pull_request": {}},
+    {"repository_url": "https://api.github.com/repos/acme/app", "html_url": "https://github.com/acme/app/pull/303", "number": 303, "title": "Gone missing", "state": "open", "draft": false, "updated_at": "2026-12-10T07:00:00Z", "pull_request": {}}
+  ]
+}
