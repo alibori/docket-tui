@@ -305,7 +305,7 @@ func Save(path string, cfg Config) error {
 	fmt.Fprintf(&b, "theme = %s\n", quote(cfg.Theme))
 	for _, s := range cfg.Sources {
 		t, _ := sources.TypeNamed(s.Type)
-		fmt.Fprintf(&b, "\n[sources.%s]\ntype = %s\n", s.Name, quote(s.Type))
+		fmt.Fprintf(&b, "\n[sources.%s]\ntype = %s\n", tableKey(s.Name), quote(s.Type))
 		if s.Label != "" {
 			fmt.Fprintf(&b, "label = %s\n", quote(s.Label))
 		}
@@ -386,6 +386,18 @@ func value(v any) string {
 		return `""`
 	}
 	return quote(fmt.Sprint(v))
+}
+
+// bareKey matches what TOML allows as a key without quotes.
+var bareKey = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
+// tableKey renders a source name as a TOML key: bare if it can be, else
+// quoted, so a name written by hand ("my jira") still saves as valid TOML.
+func tableKey(name string) string {
+	if bareKey.MatchString(name) {
+		return name
+	}
+	return quote(name)
 }
 
 // quote renders s as a TOML basic string.

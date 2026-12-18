@@ -230,3 +230,17 @@ func TestLoadTheme(t *testing.T) {
 		}
 	}
 }
+
+// A source name written by hand that isn't a bare TOML key ("my jira")
+// still saves as a file docket can read back.
+func TestSaveQuotesOddNames(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	cfg := Config{Sources: []Source{{Name: "my jira", Type: "github", Values: sources.Settings{}}}}
+	if err := Save(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := Load(path)
+	if err != nil || len(got.Sources) != 1 || got.Sources[0].Name != "my jira" {
+		t.Fatalf("reload: %+v, %v", got.Sources, err)
+	}
+}
