@@ -241,8 +241,10 @@ func TestClaudeCommand(t *testing.T) {
 	if env := readFile(t, filepath.Join(dir, "env")); env != "API_KEY=unset\nAUTH_TOKEN=unset\nBASE_URL=unset\nBEDROCK=unset\nCFG=/home/me/.claude-alt\n" {
 		t.Errorf("child env:\n%s", env)
 	}
-	if pwd := strings.TrimSpace(readFile(t, filepath.Join(dir, "pwd"))); pwd != dir {
-		t.Errorf("cwd = %s", pwd)
+	// Resolved: on macOS the temp folder is a symlink (/var → /private/var).
+	pwd, _ := filepath.EvalSymlinks(strings.TrimSpace(readFile(t, filepath.Join(dir, "pwd"))))
+	if want, _ := filepath.EvalSymlinks(dir); pwd != want {
+		t.Errorf("cwd = %s, want %s", pwd, want)
 	}
 
 	// Never synced: still the last week, not since year 1.

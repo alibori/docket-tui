@@ -11,6 +11,7 @@ permissions:
 jobs:
   test:
     strategy:
+      fail-fast: false # one platform failing shouldn't hide the other's result
       matrix:
         # macOS too: process groups, the keyring and the link opener differ there.
         os: [ubuntu-latest, macos-latest]
