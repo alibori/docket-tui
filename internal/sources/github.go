@@ -147,6 +147,13 @@ func repoOf(is *github.Issue) (owner, repo string) {
 	return parts[len(parts)-2], parts[len(parts)-1]
 }
 
+// Words in a pull request's status that the UI's filters look for ("Hide
+// drafts" and "CI failing"): shared so changing one can't break the other.
+const (
+	StatusDraft     = "draft" // the status starts with it
+	StatusCIFailing = "CI ✗"
+)
+
 type prState struct {
 	draft  bool
 	ci     string // "passing" | "failing" | "pending" | "" (no checks)
@@ -156,13 +163,13 @@ type prState struct {
 func (s prState) String() string {
 	var parts []string
 	if s.draft {
-		parts = append(parts, "draft")
+		parts = append(parts, StatusDraft)
 	}
 	switch s.ci {
 	case "passing":
 		parts = append(parts, "CI ✓")
 	case "failing":
-		parts = append(parts, "CI ✗")
+		parts = append(parts, StatusCIFailing)
 	case "pending":
 		parts = append(parts, "CI …")
 	}

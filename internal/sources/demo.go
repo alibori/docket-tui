@@ -40,7 +40,7 @@ func (d Demo) Fetch(_ context.Context, _ time.Time) ([]model.Item, error) {
 		{"issues", model.KindIssue, "Cookie banner copy", "Done", 2, nil, false},
 		{"code", model.KindReview, "acme/api#412 Add rate limiting middleware", "review requested", 3, nil, false},
 		{"code", model.KindChange, "acme/web#88 Dark mode toggle", "CI ✓ · approved", 2, nil, false},
-		{"code", model.KindChange, "acme/app#301 Offline sync", "CI ✗ · changes requested", 3, day(0), false},
+		{"code", model.KindChange, "acme/app#301 Offline sync", StatusCIFailing + " · changes requested", 3, day(0), false},
 		{"mail", model.KindMessage, "Reply to Marta about the Q1 estimate", model.AskReply, 3, day(-1), true},
 		{"mail", model.KindMessage, "Send signed NDA to legal", model.AskTask, 2, day(3), true},
 		{"mail", model.KindMessage, "Review release notes draft", model.AskTask, 2, day(2), true},

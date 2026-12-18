@@ -71,8 +71,8 @@ var tabPresets = [tabCount][]preset{
 	},
 	tabCode: {
 		{"Needs me", "review requests and your changes that need work", false, needsMe},
-		{"Hide drafts", "hide your drafts", false, func(_ Model, it model.Item) bool { return !strings.HasPrefix(it.Status, "draft") }},
-		{"CI failing", "only changes whose checks fail", false, func(_ Model, it model.Item) bool { return strings.Contains(it.Status, "CI ✗") }},
+		{"Hide drafts", "hide your drafts", false, func(_ Model, it model.Item) bool { return !strings.HasPrefix(it.Status, sources.StatusDraft) }},
+		{"CI failing", "only changes whose checks fail", false, func(_ Model, it model.Item) bool { return strings.Contains(it.Status, sources.StatusCIFailing) }},
 	},
 	tabInbox: {
 		{"Needs me", "only messages that ask for a reply or a task", false, func(_ Model, it model.Item) bool { return it.Status != "" }},
