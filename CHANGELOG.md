@@ -3,7 +3,7 @@
 All notable changes. Versions follow [Semantic Versioning](https://semver.org);
 before 1.0, a minor version may change behaviour.
 
-## Unreleased
+## 0.4.0
 
 ### Added
 - `--version` prints the version.
