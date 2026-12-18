@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 470 150" width="470" height="150" role="img" aria-label="Docket">
+  <!-- Wordmark: a red D, "ocket" in the text colour and a red dot at mid
+       height; the text colour follows the viewer's theme. -->
+  <style>
+    .ink { fill: #18181b; } /* text */
+    .red { fill: #e93f40; } /* accent */
+    @media (prefers-color-scheme: dark) { .ink { fill: #fcfcfc; } }
+    text { font-family: Inter, Arial, sans-serif; font-weight: 800; font-size: 120px; letter-spacing: -4px; }
+  </style>
+  <text x="20" y="110"><tspan class="red">D</tspan><tspan class="ink">ocket</tspan><tspan class="red" dx="6">•</tspan></text>
+</svg>

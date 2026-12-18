@@ -1,0 +1,346 @@
+<p align="center"><img src="docs/logo.svg" alt="Docket" width="420"></p>
+
+# docket
+
+A terminal planner that shows what to work on today, this week and
+this month: Jira issues, GitHub pull requests, and your unread mail as Claude
+reads it.
+
+The aim is to keep Gmail and Jira closed: you read things in docket and only
+open the browser (`o`) to act. It never changes anything in Jira or GitHub.
+In Gmail it only ever does two things, each when you press its key on a
+mail: `D` creates a reply draft (never sent) and `I` marks the thread read. `docket --demo` shows
+made-up items if you want to look around first.
+
+## Install
+
+Needs Go 1.27+.
+
+```sh
+make install      # static binary in ~/go/bin/docket, then run `docket` (or `docket --demo`)
+make build        # static binary in bin/docket (CGO_ENABLED=0)
+make demo         # try it with made-up items (uses an in-memory cache)
+make test
+make lint         # golangci-lint v2, settings in .golangci.yml
+```
+
+Command-line flags:
+
+| Flag                | What it does                                              |
+| ------------------- | --------------------------------------------------------- |
+| `--demo`            | made-up items, in-memory cache (your real cache untouched) |
+| `--print`           | refresh Jira and GitHub, print the items, exit (no TUI)   |
+| `--print --claude`  | the same, plus the Claude mail run                        |
+| `--reset-dismissed` | show every item you hid with `x` again                    |
+
+## Files
+
+| What   | Where                                                         |
+| ------ | ------------------------------------------------------------- |
+| Config | `$XDG_CONFIG_HOME/docket/config.toml` (default `~/.config`)   |
+| Cache  | `$XDG_CACHE_HOME/docket/docket.db` (default `~/.cache`)       |
+| Log    | `$XDG_STATE_HOME/docket/docket.log` (default `~/.local/state`) |
+
+The first run writes a commented config with mode 0600. Sources whose settings
+are empty are skipped.
+
+Press `s` in docket for the settings form: Jira URL, Jira email, Jira API token,
+the `claude` command and how often to check mail (minutes; empty = every 30,
+0 = only on `R`). Saving rewrites `config.toml` (comments are
+regenerated, hand-added ones are lost) and applies the change at once. The
+Jira token is stored in the OS keyring (GNOME Keyring / KWallet via Secret
+Service, macOS Keychain), never in the file; `JIRA_API_TOKEN` overrides it.
+Everything else is edited in the file:
+
+```toml
+[jira]
+base_url = "https://yourcompany.atlassian.net"
+email = "you@example.com"
+jql = "assignee = currentUser() AND statusCategory != Done ORDER BY priority DESC"
+hide_statuses = ["Done"]            # hidden by the "Hide finished Jira" filter
+status_order = []                  # Jira tab sections first, e.g. ["To Do", "Backlog"]
+
+[github]
+orgs = []             # empty = all; token from `gh auth token` or GITHUB_TOKEN
+
+[claude]
+command = "claude"    # name on $PATH or full path; may start with VAR=value
+                      # like an alias: "CLAUDE_CONFIG_DIR=$HOME/.claude-alt claude"
+allowed_tools = []    # read-only MCP tools, see below
+interval_minutes = 30 # mail check, minutes; 0 = only on R
+draft_tool = "mcp__claude_ai_Gmail__create_draft"         # for D; "" = off
+mark_read_tool = "mcp__claude_ai_Gmail__unlabel_thread"   # for I; "" = off
+```
+
+## GitHub
+
+The token comes from `gh auth token` (run `gh auth login` once), falling back to
+`$GITHUB_TOKEN`. It needs read access to the repos (`repo` scope for private
+ones; authorise it for orgs that use SSO). docket shows:
+
+- **Review requests** (`pr_review`): open PRs where your review is requested
+  directly (`user-review-requested:@me`), status "review requested".
+- **Your open PRs** (`pr_mine`), with CI and review state, e.g.
+  `CI ✓ · approved`, `CI ✗ · changes requested`, `draft · CI … · review pending`.
+
+`[github] orgs` limits both to some orgs or users. PRs have no due date, so they
+appear under "No due date" in the Day view.
+
+## Jira
+
+Press `s` and fill in your site (`https://yourcompany.atlassian.net`), your
+Atlassian email and an API token from
+<https://id.atlassian.com/manage-profile/security/api-tokens>. docket shows
+the issues matched by `[jira] jql` (default: assigned to you and not Done),
+with Jira's status and priority. The due date is the issue's due date or,
+if it has none, the end of its active sprint (status then ends in
+"· sprint end"). Issues with neither go under "No due date".
+
+`enter` on an issue loads its description, last 3 comments, type, assignee,
+reporter, labels and sprint (about 0.2 s; kept until the next `r`). Scroll
+the popup with `↑ ↓` or `space`.
+
+## Claude CLI (mail)
+
+docket never calls the Anthropic API. It runs the `claude` CLI you already have,
+in headless mode (Haiku), and only ever on your **claude.ai subscription**:
+
+1. `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL` and the
+   Bedrock/Vertex/Foundry switches are removed from Claude's environment (also
+   if you put them in `[claude] command`).
+2. Before each run docket asks `claude auth status --json` (no model call) and
+   refuses to run unless it reports `authMethod: claude.ai` on `firstParty`.
+   This also catches keys from an `apiKeyHelper` or an `env` block in your
+   Claude settings.
+3. During the run docket reads Claude's `init` event and kills it at once if
+   `apiKeySource` is anything but `"none"`, or if no `init` event arrives.
+
+A refused run shows as a red `claude ✗` in the status bar with the reason. Claude lists your
+**unread inbox** threads of the last 7 days (at most 50) and marks the ones
+that need action from you. The Mail tab shows them like Gmail's inbox, newest
+first, one row each: sender, subject, a one- or two-sentence summary, a
+`reply` or `task` tag (with the deadline) when it needs you, and when it
+arrived. Only the ones that need you appear in the Agenda. Each check replaces
+the list, so mail you have read disappears at the next check. `x` on a mail
+item marks it done (in docket only); `f` → Needs me hides the rest.
+
+1. Connect Gmail to Claude (the claude.ai Gmail connector). Check it is listed
+   by `claude mcp list` for the account docket runs (`[claude] command`).
+2. Put only read-only tools in `[claude] allowed_tools`, e.g.
+
+   ```toml
+   allowed_tools = ["mcp__claude_ai_Gmail__search_threads", "mcp__claude_ai_Gmail__get_thread"]
+   ```
+
+   docket refuses names that are not `mcp__…` tools or that contain words like
+   send, reply, draft, label, delete or update.
+3. If you run Claude with a separate config dir, put it in the command like an
+   alias: `command = "CLAUDE_CONFIG_DIR=$HOME/.claude-alt claude"`.
+
+**Reading a mail (`enter`).** Read older messages of a thread fold to one line, like Gmail; the latest and unread ones stay open, `e` opens all. Quoted history under replies ("On … wrote:", Outlook's "From: … Sent:", `>` lines) is cut. A short run (Haiku, 10–60 s) in which Claude
+may only call `get_thread` (it must be in `allowed_tools`), and only on that
+thread. docket shows the tool's own output, not Claude's account of it:
+every message with sender, date, recipients and plain-text body, minus the
+quoted earlier mail at the end of replies. It is kept until the next `r`.
+If Gmail's answer has a shape docket doesn't know, it is shown as it came.
+
+**Marking read (`I`, as in Gmail).** A run in which Claude may only call
+`mark_read_tool`, and the guard hook lets that call through only with
+exactly `threadId` = that thread and `labelIds` = `["UNREAD"]`
+(`docket --guard-pin`). On success the mail leaves the list.
+
+**Drafting a reply (`D`).** On a mail, `D` asks for optional instructions
+("accept and propose Tuesday 10:00"; empty = Claude decides) and starts a
+separate run in the background (Sonnet, up to 3 minutes). Claude reads the
+thread and saves **one Gmail draft** replying to its latest message, with
+your signature; the draft and who it goes to then show in the item's
+details, and `o` opens the thread to read, edit and send it yourself. That
+run may use your `allowed_tools` plus `draft_tool` and nothing else (same
+guard hook); docket accepts only a draft tool that can't send, reply, update
+or delete. It counts the draft tool's calls in the run, so a run that made
+no draft (or more than one) is reported as failed whatever Claude answers.
+Claude still reads the email as data, but a draft is written from it: read
+it before sending.
+
+It only runs while docket is open (there is no background service): never
+at startup, only on `R` and every `interval_minutes` (default 30,
+0 = only on `R`; also in the settings form), in the background. A new
+interval applies as soon as you save. A run takes 10–60 s, at most 3 minutes.
+
+**How the run is locked down.** `--tools ""` removes every built-in tool (no
+shell, files or web); `--permission-mode dontAsk` refuses anything not in
+`--allowedTools`; and a `PreToolUse` hook passed with `--settings` runs
+`docket --guard <tools>` before every tool call and blocks anything not on your
+list. The hook is needed because the claude.ai connectors only load together
+with your own Claude settings, whose allow rules can permit write tools (Jira
+edits, for example); a hook's block wins over any allow rule. The prompt also
+tells Claude to treat email as data, not instructions.
+
+## Keys
+
+| Key            | Action                                           |
+| -------------- | ------------------------------------------------ |
+| `1` `2` `3` `4`, `tab` | tabs: Agenda, Jira, GitHub, Mail        |
+| `d` `w` `m`    | Agenda by day / week / month                     |
+| `←` `→`, `h` `l` | previous / next day, week or month             |
+| `t`            | jump to today                                    |
+| `↑` `↓`, `j` `k` | move selection (month view: previous/next day) |
+| `enter`        | details (Jira: description and comments; Month: open that day) |
+| `↑ ↓` `space`  | in the details: scroll                           |
+| `esc`          | close detail / help, clear filter                |
+| `o`            | open the item URL in the browser                 |
+| `x` / `u`      | dismiss (mail: mark done) / undo the last one    |
+| `D`            | mail: Claude drafts a reply in Gmail (never sends) |
+| `I`            | mail: mark as read in Gmail                      |
+| `r` / `R`      | refresh Jira + GitHub / everything incl. Claude  |
+| `/`            | filter by text (enter keeps it, esc clears it)   |
+| `f`            | this tab's filters (see below)                   |
+| `s`            | settings (tab/↑↓ move, ctrl+s save, esc cancel)  |
+| `?`            | help                                             |
+| `q`            | quit                                             |
+
+Dismissing (`x`) only hides the item in docket: Jira, GitHub and Gmail are not
+touched. It stays hidden across syncs and restarts; `u` brings back the last
+ones you dismissed this session, `docket --reset-dismissed` brings back all.
+
+## Troubleshooting
+
+- A red source in the status bar (`jira ✗ …`) is cut short; `?` shows each
+  source's last sync and full error.
+- `docket --print` (add `--claude` for mail) runs the sources outside the TUI
+  and prints errors plainly.
+- Details, including Claude's stderr and any dropped Claude elements, are in
+  `~/.local/state/docket/docket.log`.
+- docket needs a terminal of at least 60×15; the detail panel on the right
+  appears from 110 columns.
+
+## Design decisions
+
+- **Bubble Tea v2** (`charm.land/bubbletea/v2`, lipgloss v2, bubbles v2), the
+  current stable line. Adaptive colours come from the terminal's reported
+  background (`tea.RequestBackgroundColor` + `lipgloss.LightDark`).
+- **Colours**: a small palette in `internal/ui/styles.go` (text, soft text,
+  muted, rules, selection), one red accent for the active view, today and
+  errors, and one colour per source (Jira blue, GitHub purple, Mail orange).
+  The terminal background is never painted.
+- **Sync = one `tea.Cmd` per source.** `tea.Batch` runs them concurrently;
+  each one writes its own result to SQLite and reports back, so a failing source
+  only turns its own status-bar entry red. Pressing `r` while a source is still
+  syncing does not start it twice.
+- **Each sync replaces that source's items** (keyed by `Source.Name()`), so
+  closed issues, merged PRs and read mail disappear. `last_sync` is the start
+  time of the last successful sync and is passed as `since`; a failed sync
+  keeps the old items and `last_sync` and stores the error. All sources return
+  full snapshots and ignore `since`: Claude always reviews the last 7 days of
+  unread mail, so the Mail tab matches what is unread in Gmail.
+- **Dismissals** are a separate `dismissed` table that `Items()` filters out,
+  so they survive the replace-on-sync above and apply to any source.
+- **Day view of today** shows Overdue, Due today and No due date. Any other
+  day shows only what is due that day, so the other two are not repeated
+  on every day.
+- **Week view** shows items due in that Monday–Sunday week; `↑↓` walks the
+  cards column by column. **Month view**: `↑↓` move the focused day by one
+  (since `←→` change the month), `enter` opens that day.
+- **Layout**: a header with the wordmark on its own row; the tabs with their
+  keys and item counts, and the active filters; the Agenda's Day/Week/Month
+  and date (or a one-line description of the source tab); the list; from 110 columns a detail panel for the selected item (or
+  the focused day in Month). Keys are listed once in the footer and fully in
+  `?`, which also explains the symbols and shows each source's state. The
+  status bar has the position (`3 of 14`) and when each source last synced.
+  Wording avoids internal names: "needs your reply", not `needs_reply`; Jira
+  priorities as High/Low; empty fields are left out; red only for failures
+  and overdue dates.
+- **Sorting**: priority (high first), then due date, then title.
+- **`o` only opens `http(s)` URLs**, since URLs from Claude are untrusted.
+- **Single SQLite connection** (`SetMaxOpenConns(1)`), WAL and a busy timeout:
+  concurrent syncs serialise their writes; plenty for a personal tool.
+- **`--demo`** uses an in-memory database and a fake source, so it never
+  touches your real cache.
+- **Config problems don't stop docket.** An invalid value or an unreachable
+  keyring shows in the footer so it can be fixed with `s`. Only a file that
+  isn't valid TOML stops startup, so the form never overwrites a file it
+  couldn't read.
+- **Jira token in the OS keyring** (`zalando/go-keyring`, pure Go, so the binary
+  stays static). An empty token field in the form keeps the stored token.
+- **No chat source for now.** Google Chat isn't reachable from the `claude`
+  CLI (no connector), and Gmail only holds a few Chat notification emails, so
+  docket covers Jira, GitHub and mail. Add a source when a connector exists.
+- **GitHub search** uses the issue search API with advanced syntax, so several
+  orgs become `(org:a OR org:b)`. Only the first 100 results per search are
+  read (logged if there are more).
+- **Direct review requests only** (`user-review-requested:@me`), not requests
+  to your teams, which can be noisy in large organisations. Switch to `review-requested`
+  in `sources/github.go` if you want team requests too.
+- **PR state** costs 4 REST calls per PR of yours (PR, check runs, commit
+  statuses, reviews), 6 PRs at a time. CI is failing if any check run or
+  commit status failed (including cancelled/timed out), pending if any is
+  still running, passing otherwise. Review state is each reviewer's latest
+  approve/request-changes (comments ignored, dismissals reset). If a lookup
+  fails the PR still shows, with "state unknown".
+- **Jira API**: `GET /rest/api/3/search/jql` (the old `/search` endpoint is
+  gone from Jira Cloud) with `nextPageToken` paging, up to 1,000 issues. The
+  sprint field's id differs per site, so it is looked up once through
+  `/rest/api/3/field` (schema `com.pyxis.greenhopper.jira:gh-sprint`); sites
+  without Jira Software simply have no sprint fallback.
+- **Jira priorities**: Highest/Blocker/Critical 5, High/Major 4, Medium 3,
+  Low/Minor 2, Lowest/Trivial 1; custom priority names count as 0 (none).
+- **Jira titles** start with the issue key (`PROJ-123 Summary`) like GitHub
+  titles start with `owner/repo#42`, so both are searchable with `/`.
+- **GitHub priorities**: 3 = needs you (review requested, CI failing or changes
+  requested), 2 = ready to merge (approved, CI not pending, not draft), 1 =
+  waiting on others.
+- **The Mail tab is an inbox**: every unread inbox thread, not only action
+  items, because reading mail in docket is the point. "fyi" threads (nothing
+  asked of you) stay out of the Agenda. The arrival date and the Gmail thread
+  id come from the same run; the id is kept only if it looks like one
+  (letters, digits, `-`, `_`), since it goes into the drafting prompt.
+- **Mail items are replaced on every check** rather than added up, so reading
+  an email in Gmail clears it from docket (an earlier version only read new
+  mail and kept items for a week, which drifted from Gmail). An item's id is a
+  hash of its thread URL (or title), so a dismissed thread stays dismissed.
+- **Claude output** is validated element by element: the title must be
+  non-empty, the source "mail", the kind "task" or "needs_reply", and the due
+  date ISO 8601 (a plain date counts as local midnight). Bad elements are
+  dropped and logged; a link that is not http(s) is removed but the item kept.
+- **Mail priorities**: needs reply 3, task 2, fyi 1, so they sort among the Jira and
+  GitHub items that need you rather than under ~300 undated Jira issues.
+- **Tabs**: Agenda (Day/Week/Month across everything) plus one tab per source
+  with a layout of its own: Jira grouped by status (in-progress statuses
+  first, by Jira's status category; within that, `[jira] status_order` and
+  then alphabetical; issues by highest priority), GitHub as
+  "Review requested" and "Your pull requests", Mail as one inbox list. They replaced the
+  1-2-3 source toggles. `d w m` always go to the Agenda.
+- **Filters** (`f`) are fixed presets per tab; an item must pass every one
+  that is on, plus the `/` text filter (shared by all tabs). Agenda: Hide
+  finished Jira, Needs me, Overdue + today, In progress, Has due date. Jira:
+  Hide finished, In progress, High priority, Has due date, Overdue + today.
+  GitHub: Needs me, Hide drafts, CI failing. Mail: Needs me, Has due date,
+  Overdue + today. "Hide finished" is on at start and hides `[jira] hide_statuses`
+  (exact names, any case; also in the settings form). Choices are not saved
+  between runs.
+- **Logo**: the wordmark "Docket" with a red D and a red dot at mid
+  height (`docs/logo.svg`). Terminals that draw pictures (kitty, Ghostty,
+  WezTerm, iTerm2, Sixel ones) show it in the header 3 rows tall, from PNGs
+  embedded in the binary (`internal/ui/assets`, exported from the SVG at
+  180 px high, light and dark); elsewhere it is the text `Docket•` with a
+  free row under it. Under 26 rows it is always one text line. To re-export
+  after changing the SVG: `inkscape docs/logo.svg --export-type=png
+  --export-height=180 --export-filename=internal/ui/assets/logo-light.png`
+  (and the same with the ink set to #fcfcfc for logo-dark.png).
+- **Full views are fetched on demand.** Jira descriptions and comments load
+  when you open an issue, not for all of them on every sync; Atlassian's rich
+  text (ADF) is flattened to plain text with bullets and numbered lists. The
+  popup shows the summary, description and comments first and the reference
+  fields last. Mail threads load when you open one, through Claude
+  (`get_thread`). GitHub PRs have no full view yet.
+- **Mail context comes from the same Claude run** (sender, subject, a 1–3
+  sentence summary), so it costs no extra run and needs no Gmail API.
+- **Outside text is cleaned** of control characters (escape sequences
+  included) before it is stored or shown, so an email or issue can't mess
+  with the terminal.
+- **Quitting stops background work.** Syncs share a context that is
+  cancelled on quit; the claude process runs in its own process group so the
+  whole group (claude, its MCP servers and hooks) is killed, and docket waits
+  up to 3 s for that before exiting. Otherwise a check in progress would run
+  on, up to 3 minutes, after docket had closed.
+- **Module path** is plain `docket`; change it if you publish the repo.
