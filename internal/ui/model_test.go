@@ -31,7 +31,7 @@ func TestKeysAndViews(t *testing.T) {
 	defer st.Close()
 	syncDemo(t, st)
 
-	var m tea.Model = New(Options{Store: st, Config: config.Defaults(), Sources: func(config.Config) []sources.Instance { return sources.DemoInstances() }})
+	var m tea.Model = New(Options{Store: st, Config: config.Defaults(), Sources: func(config.Config) ([]sources.Instance, error) { return sources.DemoInstances(), nil }})
 	send := func(msg tea.Msg) {
 		t.Helper()
 		var cmd tea.Cmd
@@ -129,7 +129,7 @@ func settingsModel(t *testing.T) (tea.Model, string) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	env := sources.Env{Exe: "/bin/sh", StateDir: t.TempDir()}
 	m := New(Options{Store: st, Config: config.Defaults(), ConfigPath: path, Env: env,
-		Sources: func(c config.Config) []sources.Instance { srcs, _ := c.Instances(env); return srcs }})
+		Sources: func(c config.Config) ([]sources.Instance, error) { return c.Instances(env) }})
 	var tm tea.Model = m
 	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	return tm, path
@@ -167,6 +167,32 @@ func TestSettingsForm(t *testing.T) {
 		m, _ = m.Update(cmd())
 	}
 	screen := func() string { return ansi.Strip(m.View().Content) }
+	// secretsHint feeds the background keyring check of an opened source
+	// (skipping the cursor blink, which only sleeps).
+	secretsHint := func(cmd tea.Cmd) {
+		t.Helper()
+		got := make(chan tea.Msg, 4)
+		cmds := []tea.Cmd{cmd}
+		if b, ok := cmd().(tea.BatchMsg); ok {
+			cmds = b
+		}
+		for _, c := range cmds {
+			if c != nil {
+				go func() { got <- c() }()
+			}
+		}
+		for timeout := time.After(time.Second); ; {
+			select {
+			case msg := <-got:
+				if msg, ok := msg.(savedSecretsMsg); ok {
+					m, _ = m.Update(msg)
+					return
+				}
+			case <-timeout:
+				t.Fatal("no savedSecretsMsg")
+			}
+		}
+	}
 
 	typ("s")
 	if s := screen(); !strings.Contains(s, "Sources") || !strings.Contains(s, "GitHub") || !strings.Contains(s, "+ Add a source") {
@@ -186,8 +212,9 @@ func TestSettingsForm(t *testing.T) {
 	typ("https://acme.atlassian.net/")
 	tabTo("Email")
 	typ("me@acme.com")
-	if press('s', tea.ModCtrl) != nil || !strings.Contains(m.(Model).settings.err, "API token is required") {
-		t.Fatalf("saved without a token: %q", m.(Model).settings.err)
+	m, _ = m.Update(press('s', tea.ModCtrl)()) // checked in the background
+	if f := m.(Model).settings; f.saving || !strings.Contains(f.err, "API token is required") {
+		t.Fatalf("saved without a token: %q", f.err)
 	}
 	tabTo("API token")
 	m, _ = m.Update(tea.PasteMsg{Content: "secret-token"}) // terminals paste as one message
@@ -209,7 +236,7 @@ func TestSettingsForm(t *testing.T) {
 
 	// Edit it again: an empty token field keeps the stored token.
 	press(tea.KeyDown, 0)
-	press(tea.KeyEnter, 0)
+	secretsHint(press(tea.KeyEnter, 0))
 	if s := screen(); !strings.Contains(s, "saved (leave empty to keep it)") || strings.Contains(s, "Name*") {
 		t.Fatalf("edit existing:\n%s", s)
 	}
@@ -240,7 +267,7 @@ func TestDismissUndoAndEmptyStates(t *testing.T) {
 	defer st.Close()
 	syncDemo(t, st)
 	var m tea.Model = New(Options{Store: st, Config: config.Defaults(),
-		Sources: func(config.Config) []sources.Instance { return sources.DemoInstances() }})
+		Sources: func(config.Config) ([]sources.Instance, error) { return sources.DemoInstances(), nil }})
 	// do feeds msg and then follows the returned commands, like the runtime.
 	do := func(msg tea.Msg) {
 		var cmd tea.Cmd
@@ -304,7 +331,7 @@ func TestDetailsPopup(t *testing.T) {
 	defer st.Close()
 	syncDemo(t, st)
 	var m tea.Model = New(Options{Store: st, Config: config.Defaults(),
-		Sources: func(config.Config) []sources.Instance { return sources.DemoInstances() }})
+		Sources: func(config.Config) ([]sources.Instance, error) { return sources.DemoInstances(), nil }})
 	do := func(msg tea.Msg) {
 		var cmd tea.Cmd
 		m, cmd = m.Update(msg)
@@ -426,7 +453,7 @@ func TestPresets(t *testing.T) {
 	defer st.Close()
 	syncDemo(t, st)
 	var m tea.Model = New(Options{Store: st, Config: config.Defaults(),
-		Sources: func(config.Config) []sources.Instance { return sources.DemoInstances() }})
+		Sources: func(config.Config) ([]sources.Instance, error) { return sources.DemoInstances(), nil }})
 	key := func(k string) {
 		var msg tea.KeyPressMsg
 		switch k {
@@ -525,7 +552,7 @@ func TestSourceTabs(t *testing.T) {
 	defer st.Close()
 	syncDemo(t, st)
 	var m tea.Model = New(Options{Store: st, Config: config.Defaults(),
-		Sources: func(config.Config) []sources.Instance { return sources.DemoInstances() }})
+		Sources: func(config.Config) ([]sources.Instance, error) { return sources.DemoInstances(), nil }})
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
 	m, _ = m.Update(m.(Model).load())
 	screen := func() string { return ansi.Strip(m.View().Content) }
@@ -592,7 +619,7 @@ func TestLogo(t *testing.T) {
 	st, _ := store.Open(":memory:")
 	defer st.Close()
 	newModel := func(h int, proto tea.ImageProtocol) tea.Model {
-		var m tea.Model = New(Options{Store: st, Config: config.Defaults(), Sources: func(config.Config) []sources.Instance { return nil }})
+		var m tea.Model = New(Options{Store: st, Config: config.Defaults(), Sources: func(config.Config) ([]sources.Instance, error) { return nil, nil }})
 		m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: h})
 		if proto != tea.ImageProtocolAuto {
 			m, _ = m.Update(tea.ImageSupportMsg{Protocol: proto, CellWidth: 10, CellHeight: 20})
@@ -640,7 +667,7 @@ func TestDraftReply(t *testing.T) {
 	defer st.Close()
 	syncDemo(t, st)
 	var m tea.Model = New(Options{Store: st, Config: config.Defaults(),
-		Sources: func(config.Config) []sources.Instance { return sources.DemoInstances() }})
+		Sources: func(config.Config) ([]sources.Instance, error) { return sources.DemoInstances(), nil }})
 	var pending tea.Cmd
 	do := func(msg tea.Msg) { m, pending = m.Update(msg) }
 	k := func(s string) { do(tea.KeyPressMsg{Text: s, Code: []rune(s)[0]}) }
@@ -682,7 +709,7 @@ func TestReadMailAndMarkRead(t *testing.T) {
 	defer st.Close()
 	syncDemo(t, st)
 	var m tea.Model = New(Options{Store: st, Config: config.Defaults(),
-		Sources: func(config.Config) []sources.Instance { return sources.DemoInstances() }})
+		Sources: func(config.Config) ([]sources.Instance, error) { return sources.DemoInstances(), nil }})
 	do := func(msg tea.Msg) {
 		var cmd tea.Cmd
 		m, cmd = m.Update(msg)
@@ -745,7 +772,7 @@ func TestTwoSourcesOneTab(t *testing.T) {
 	for _, in := range srcs {
 		sync.Run(context.Background(), st, in)
 	}
-	var m tea.Model = New(Options{Store: st, Config: config.Defaults(), Sources: func(config.Config) []sources.Instance { return srcs }})
+	var m tea.Model = New(Options{Store: st, Config: config.Defaults(), Sources: func(config.Config) ([]sources.Instance, error) { return srcs, nil }})
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 140, Height: 60})
 	m, _ = m.Update(m.(Model).load())
 	m, _ = m.Update(tea.KeyPressMsg{Text: "2", Code: '2'})

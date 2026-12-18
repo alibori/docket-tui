@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strings"
 	gosync "sync"
 	"time"
 
@@ -63,12 +62,6 @@ func run() error {
 	}
 	env := sources.Env{Exe: exe, StateDir: config.StateDir()}
 	opts := ui.Options{Config: cfg, ConfigPath: cfgPath, Env: env, Sources: buildSources(*demo, env)}
-	// A source with a problem is left out and named in the footer, so it can
-	// be fixed from the settings form.
-	if _, err := cfg.Instances(env); err != nil && !*demo {
-		slog.Warn("config", "err", err)
-		opts.Notice, opts.NoticeErr = "Settings problem: "+strings.ReplaceAll(err.Error(), "\n", "; ")+". Press s to fix.", true
-	}
 	if created {
 		opts.Notice, opts.NoticeErr = "Welcome! Press s to add sources (Jira, mail…). GitHub uses your gh login.", false
 	}
@@ -99,7 +92,11 @@ func run() error {
 		return err
 	}
 	if *printOnly {
-		return printItems(st, opts.Sources(cfg), *withAll)
+		srcs, err := opts.Sources(cfg)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "sources left out:", err)
+		}
+		return printItems(st, srcs, *withAll)
 	}
 
 	// Quitting cancels ctx: a mail check (the claude process) or a Jira/GitHub
@@ -121,17 +118,14 @@ func run() error {
 	return err
 }
 
-// buildSources returns a function building the configured sources.
-func buildSources(demo bool, env sources.Env) func(config.Config) []sources.Instance {
-	return func(cfg config.Config) []sources.Instance {
+// buildSources returns a function building the configured sources; the
+// ones with problems are left out and named in its error.
+func buildSources(demo bool, env sources.Env) func(config.Config) ([]sources.Instance, error) {
+	return func(cfg config.Config) ([]sources.Instance, error) {
 		if demo {
-			return sources.DemoInstances()
+			return sources.DemoInstances(), nil
 		}
-		srcs, err := cfg.Instances(env) // the ones with problems are left out
-		if err != nil {
-			slog.Warn("sources left out", "err", err)
-		}
-		return srcs
+		return cfg.Instances(env)
 	}
 }
 

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 	"strings"
 
@@ -46,8 +47,16 @@ type settingsForm struct {
 }
 
 type settingsSavedMsg struct {
-	cfg config.Config
-	err error
+	cfg  config.Config
+	srcs []sources.Instance // built from cfg
+	err  error
+}
+
+// savedSecretsMsg says which secret fields of source have a saved value
+// (read in the background: the keyring may block or ask to be unlocked).
+type savedSecretsMsg struct {
+	source string
+	saved  map[string]bool
 }
 
 func newSettings() *settingsForm { return &settingsForm{} }
@@ -79,13 +88,29 @@ func (f *settingsForm) edit(src config.Source, isNew bool) tea.Cmd {
 		}
 		if fd.Kind == sources.Secret {
 			in.EchoMode = textinput.EchoPassword
-			if v, _ := config.Secret(src.Name, fd); v != "" && !isNew {
-				in.Placeholder = "saved (leave empty to keep it)"
-			}
 		}
 		f.inputs[i] = in
 	}
-	return f.inputs[0].Focus()
+	focus := f.inputs[0].Focus()
+	var secrets []sources.Field
+	for _, fd := range f.fields {
+		if fd.Kind == sources.Secret {
+			secrets = append(secrets, fd)
+		}
+	}
+	if isNew || len(secrets) == 0 {
+		return focus
+	}
+	name := src.Name
+	return tea.Batch(focus, func() tea.Msg {
+		saved := map[string]bool{}
+		for _, fd := range secrets {
+			if v, _ := config.Secret(name, fd); v != "" {
+				saved[fd.Key] = true
+			}
+		}
+		return savedSecretsMsg{source: name, saved: saved}
+	})
 }
 
 func (m Model) settingsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -172,7 +197,8 @@ func (f *settingsForm) setFocus(i int) tea.Cmd {
 }
 
 // saveSource checks the edited source by building it, then stores its new
-// secrets in the keyring and rewrites config.toml in the background.
+// secrets in the keyring and rewrites config.toml, all in the background:
+// building reads the keyring and looks up programs.
 func (m Model) saveSource() tea.Cmd {
 	f := m.settings
 	src := f.src
@@ -207,11 +233,6 @@ func (m Model) saveSource() tea.Cmd {
 			return nil
 		}
 	}
-	if _, err := src.Instance(m.opts.Env, secrets); err != nil {
-		f.err = err.Error()
-		return nil
-	}
-
 	cfg := config.Config{Sources: append([]config.Source(nil), m.cfg.Sources...)}
 	if _, i := cfg.Find(src.Name); i >= 0 {
 		cfg.Sources[i] = src
@@ -219,15 +240,30 @@ func (m Model) saveSource() tea.Cmd {
 		cfg.Sources = append(cfg.Sources, src)
 	}
 	f.saving = true
-	path := m.opts.ConfigPath
+	path, env, build := m.opts.ConfigPath, m.opts.Env, m.opts.Sources
 	return func() tea.Msg {
+		if _, err := src.Instance(env, secrets); err != nil {
+			return settingsSavedMsg{err: err}
+		}
 		for k, v := range secrets {
 			if err := config.SetSecret(src.Name, k, v); err != nil {
 				return settingsSavedMsg{err: fmt.Errorf("save %s to the keyring: %w", k, err)}
 			}
 		}
-		return settingsSavedMsg{cfg: cfg, err: config.Save(path, cfg)}
+		if err := config.Save(path, cfg); err != nil {
+			return settingsSavedMsg{err: err}
+		}
+		return applied(cfg, build)
 	}
+}
+
+// applied is the message for a saved cfg, with its sources built.
+func applied(cfg config.Config, build func(config.Config) ([]sources.Instance, error)) settingsSavedMsg {
+	srcs, err := build(cfg)
+	if err != nil {
+		slog.Warn("sources left out", "err", err)
+	}
+	return settingsSavedMsg{cfg: cfg, srcs: srcs}
 }
 
 // deleteSource removes src from the config and its secrets from the keyring.
@@ -239,10 +275,13 @@ func (m Model) deleteSource(src config.Source) tea.Cmd {
 		}
 	}
 	m.settings.saving = true
-	path := m.opts.ConfigPath
+	path, build := m.opts.ConfigPath, m.opts.Sources
 	return func() tea.Msg {
 		config.DeleteSecrets(src)
-		return settingsSavedMsg{cfg: cfg, err: config.Save(path, cfg)}
+		if err := config.Save(path, cfg); err != nil {
+			return settingsSavedMsg{err: err}
+		}
+		return applied(cfg, build)
 	}
 }
 

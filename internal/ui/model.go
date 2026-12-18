@@ -38,8 +38,9 @@ type Options struct {
 	Config     config.Config
 	ConfigPath string
 	// Sources builds the configured sources from a config; called at start
-	// and again after the settings form saves.
-	Sources func(config.Config) []sources.Instance
+	// and again (in the background) after the settings form saves. The ones
+	// with problems are left out and named in the error.
+	Sources func(config.Config) ([]sources.Instance, error)
 	Env     sources.Env // what building a source needs (the settings form checks them)
 	Notice  string      // shown in the footer until the first key press
 	// Ctx is cancelled when docket quits: running syncs (and the claude
@@ -144,12 +145,21 @@ func New(opts Options) Model {
 	ri.Prompt = ""
 	ri.Placeholder = "optional, e.g. accept and propose Tuesday 10:00"
 	ri.CharLimit = 500
+	srcs, err := opts.Sources(opts.Config)
+	if err != nil {
+		// Named in the footer, so it can be fixed from the settings form. A
+		// notice from main (the welcome of a new config) goes first.
+		slog.Warn("sources left out", "err", err)
+		if opts.Notice == "" {
+			opts.Notice, opts.NoticeErr = "Settings problem: "+strings.ReplaceAll(err.Error(), "\n", "; ")+". Press s to fix.", true
+		}
+	}
 	now := time.Now()
 	return Model{
 		opts:     opts,
 		cfg:      opts.Config,
-		srcs:     opts.Sources(opts.Config),
-		st:       newStyles(true, names(opts.Sources(opts.Config))),
+		srcs:     srcs,
+		st:       newStyles(true, names(srcs)),
 		syncs:    map[string]store.SyncState{},
 		running:  map[string]bool{},
 		details:  map[string]detailEntry{},
@@ -348,12 +358,21 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.settings.err = msg.err.Error()
 			return m, nil
 		}
-		m.cfg, m.srcs = msg.cfg, m.opts.Sources(msg.cfg)
+		m.cfg, m.srcs = msg.cfg, msg.srcs
 		m.settings.screen, m.settings.sel = scrList, 0 // back to the list, to add or edit more
 		m.st = newStyles(m.dark, names(m.srcs))
 		m.flash, m.flashErr = "Settings saved.", false
 		m.tickGen++ // timers start over with the new sources and intervals
 		return m, tea.Batch(m.refresh(false), m.ticks())
+	case savedSecretsMsg:
+		if f := m.settings; f != nil && f.screen == scrEdit && !f.isNew && f.src.Name == msg.source {
+			for i, fd := range f.fields {
+				if msg.saved[fd.Key] {
+					f.inputs[i].Placeholder = "saved (leave empty to keep it)"
+				}
+			}
+		}
+		return m, nil
 	case tea.KeyPressMsg:
 		return m.onKey(msg)
 	case tea.PasteMsg: // bracketed paste arrives as one message, not as keys
