@@ -13,6 +13,7 @@ import (
 	"github.com/alibori/docket-tui/internal/store"
 )
 
+// Result is how one sync went: items stored, or why not.
 type Result struct {
 	Source string
 	Count  int
