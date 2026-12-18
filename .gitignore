@@ -1,0 +1,28 @@
+# Build output
+/bin/
+/dist/
+*.exe
+*.test
+*.out
+coverage.*
+
+# docket's own data, if ever pointed inside the repo
+*.db
+*.db-shm
+*.db-wal
+*.log
+
+# Secrets and local config
+.env
+.env.*
+*.pem
+*.key
+config.toml
+
+# Editors, OS, local tool settings
+.idea/
+.vscode/
+*.swp
+.DS_Store
+.claude/settings.local.json
+CLAUDE.local.md

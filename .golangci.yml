@@ -1,0 +1,24 @@
+version: "2"
+linters:
+  settings:
+    errcheck:
+      # Deliberately ignored: cleanup in defers/error paths, stderr writes,
+      # waiting on the detached browser opener, and an errgroup whose
+      # goroutines never return errors.
+      exclude-functions:
+        - (*os.File).Close
+        - (io.ReadCloser).Close
+        - (*database/sql.DB).Close
+        - (*database/sql.Rows).Close
+        - (*database/sql.Stmt).Close
+        - (*database/sql.Tx).Rollback
+        - (*docket/internal/store.Store).Close
+        - os.Remove
+        - fmt.Fprintln
+        - fmt.Fprintf
+        - (*os/exec.Cmd).Wait
+        - (*golang.org/x/sync/errgroup.Group).Wait
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters: [errcheck]
