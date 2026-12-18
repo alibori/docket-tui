@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"fmt"
 	"log/slog"
 	"os"
@@ -298,7 +299,7 @@ func (m Model) settingsView(h int) string {
 		lines = []string{m.st.title.Render("Sources"), m.st.muted.Render("Saved in " + tildePath(m.opts.ConfigPath) + "."), ""}
 		for i, s := range m.cfg.Sources {
 			t, _ := sources.TypeNamed(s.Type)
-			row := fit(cmpOr(s.Label, t.Label), 18) + m.st.muted.Render(fit(s.Type, 14)+s.Name)
+			row := fit(cmp.Or(s.Label, t.Label), 18) + m.st.muted.Render(fit(s.Type, 14)+s.Name)
 			lines = append(lines, m.settingsRow(i == f.sel, m.st.src(s.Name).Render("● ")+row))
 		}
 		lines = append(lines, m.settingsRow(f.sel == len(m.cfg.Sources), m.st.soft.Render("+ Add a source")))
@@ -306,7 +307,7 @@ func (m Model) settingsView(h int) string {
 		if f.deleting {
 			s := m.cfg.Sources[f.sel]
 			t, _ := sources.TypeNamed(s.Type)
-			hint = m.st.err.Render("Delete "+cmpOr(s.Label, t.Label)+" ("+s.Name+") and its saved token? ") + m.hint("y", "delete") + "  " + m.hint("any key", "keep")
+			hint = m.st.err.Render("Delete "+cmp.Or(s.Label, t.Label)+" ("+s.Name+") and its saved token? ") + m.hint("y", "delete") + "  " + m.hint("any key", "keep")
 		}
 		lines = append(lines, "", hint)
 	case scrTypes:
@@ -316,7 +317,7 @@ func (m Model) settingsView(h int) string {
 		}
 		lines = append(lines, "", m.hint("enter", "choose")+"  "+m.hint("esc", "back"))
 	default:
-		title := cmpOr(f.src.Label, f.typ.Label)
+		title := cmp.Or(f.src.Label, f.typ.Label)
 		if f.isNew {
 			title = "New " + f.typ.Label + " source"
 		}

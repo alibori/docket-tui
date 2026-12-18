@@ -163,7 +163,7 @@ func (c Claude) run(ctx context.Context, prompt, mdl string, allowed []string, p
 		"--no-session-persistence",
 	)
 	result, calls, err := stream(cmd)
-	if ctx.Err() == context.DeadlineExceeded {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return nil, nil, errors.New("claude timed out after 3 minutes")
 	}
 	return result, calls, err

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -76,7 +77,7 @@ func (m Model) sectionsView(secs []section, w, h int, rows func(it model.Item, s
 		}
 		lines = append(lines, "", " "+head.Render(s.title)+m.st.muted.Render(fmt.Sprintf(" · %d", len(s.items))))
 		if len(s.items) == 0 {
-			lines = append(lines, m.st.muted.Render("   "+cmpOr(s.empty, "None.")))
+			lines = append(lines, m.st.muted.Render("   "+cmp.Or(s.empty, "None.")))
 		}
 		for _, it := range s.items {
 			if idx == m.sel {
@@ -90,13 +91,6 @@ func (m Model) sectionsView(secs []section, w, h int, rows func(it model.Item, s
 		lines = append(m.emptyNote(), lines...)
 	}
 	return strings.Join(window(lines, selLine, h), "\n")
-}
-
-func cmpOr(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
 }
 
 // emptyNote explains an empty list: the text filter, the presets, or no data.
@@ -185,7 +179,7 @@ func statusSections(items []model.Item, order []string) []section {
 	secs := make([]section, 0, len(names))
 	for _, s := range names {
 		sortItems(byStatus[s])
-		secs = append(secs, section{title: cmpOr(s, "No status"), items: byStatus[s]})
+		secs = append(secs, section{title: cmp.Or(s, "No status"), items: byStatus[s]})
 	}
 	return secs
 }
@@ -212,8 +206,8 @@ func (m Model) sourceView(w, h int) string {
 			if it.Status != "" { // asks something of you: stands out like unread mail
 				sender, subj = m.st.title, m.st.text
 			}
-			return []string{m.listLine(it, w, sel, m.srcCell(it), cell{cmpOr(from, it.Title), min(20, w/5), sender},
-				cell{cmpOr(subject, it.Title), min(34, w/4), subj}, cell{summary, 0, m.st.muted},
+			return []string{m.listLine(it, w, sel, m.srcCell(it), cell{cmp.Or(from, it.Title), min(20, w/5), sender},
+				cell{cmp.Or(subject, it.Title), min(34, w/4), subj}, cell{summary, 0, m.st.muted},
 				m.mailTag(it), cell{mailDate(it.UpdatedAt, m.now), 7, m.st.muted})}
 		})
 	}

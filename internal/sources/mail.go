@@ -1,6 +1,7 @@
 package sources
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -199,8 +200,8 @@ func people(v any, names map[string]any, full bool) string {
 		}
 		return strings.Join(out, ", ")
 	case map[string]any:
-		addr := cmpOr(str(v["email"]), str(v["emailAddress"]), str(v["address"]))
-		if name := cmpOr(str(v["displayName"]), str(v["name"])); name != "" {
+		addr := cmp.Or(str(v["email"]), str(v["emailAddress"]), str(v["address"]))
+		if name := cmp.Or(str(v["displayName"]), str(v["name"])); name != "" {
 			names = map[string]any{addr: name}
 		}
 		return people(addr, names, full)
@@ -213,15 +214,6 @@ func people(v any, names map[string]any, full bool) string {
 			return name + " <" + v + ">"
 		}
 		return name
-	}
-	return ""
-}
-
-func cmpOr(vals ...string) string {
-	for _, v := range vals {
-		if v != "" {
-			return v
-		}
 	}
 	return ""
 }

@@ -1,6 +1,7 @@
 package sources
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -84,7 +85,7 @@ func (f Field) Parse(typed string) (any, error) {
 		}
 		n, err := strconv.Atoi(typed)
 		if err != nil || n < 0 {
-			return nil, fmt.Errorf("%s: write a whole number, like %s", f.Label, cmpOr(f.Default, "10"))
+			return nil, fmt.Errorf("%s: write a whole number, like %s", f.Label, cmp.Or(f.Default, "10"))
 		}
 		return n, nil
 	}

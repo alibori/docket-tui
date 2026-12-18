@@ -5,6 +5,7 @@ package config
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -115,17 +116,10 @@ func (s Source) Instance(env sources.Env, typed map[string]string) (sources.Inst
 		return sources.Instance{}, err
 	}
 	return sources.Instance{
-		Name: s.Name, Label: cmpOr(s.Label, t.Label), Src: src, OnDemand: t.OnDemand,
+		Name: s.Name, Label: cmp.Or(s.Label, t.Label), Src: src, OnDemand: t.OnDemand,
 		Interval:     time.Duration(set.Int("interval_minutes")) * time.Minute,
 		HideStatuses: set.List("hide_statuses"), StatusOrder: set.List("status_order"),
 	}, nil
-}
-
-func cmpOr(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
 }
 
 // ---- secrets ----

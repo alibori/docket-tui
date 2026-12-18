@@ -1,6 +1,7 @@
 package sources
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -54,7 +55,7 @@ func (c Command) Fetch(ctx context.Context, _ time.Time) ([]model.Item, error) {
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
-	if ctx.Err() == context.DeadlineExceeded {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return nil, fmt.Errorf("%s took more than %s", c.Program, commandTimeout)
 	}
 	if err != nil {
@@ -99,7 +100,7 @@ func commandToItem(raw json.RawMessage, kind string, now time.Time) (model.Item,
 	case c.Priority < 0 || c.Priority > 5:
 		return model.Item{}, fmt.Errorf("priority %d is not 0 to 5", c.Priority)
 	}
-	it := model.Item{ID: c.ID, Title: c.Title, Kind: cmpOr(c.Kind, kind), Status: c.Status, Stage: c.Stage,
+	it := model.Item{ID: c.ID, Title: c.Title, Kind: cmp.Or(c.Kind, kind), Status: c.Status, Stage: c.Stage,
 		Priority: c.Priority, Detail: c.Detail, UpdatedAt: now}
 	if !slices.Contains(model.Kinds, it.Kind) {
 		return model.Item{}, fmt.Errorf("kind %q is not one of %s", it.Kind, strings.Join(model.Kinds, ", "))
