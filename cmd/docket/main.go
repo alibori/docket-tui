@@ -32,7 +32,7 @@ func run() error {
 	guard := flag.String("guard", "", "internal: PreToolUse hook for the claude run; blocks tools not in this comma list")
 	guardPin := flag.String("guard-pin", "", "internal: with --guard, tool=JSON: that tool only with exactly these input values")
 	demo := flag.Bool("demo", false, "show made-up items from an in-memory cache")
-	printOnly := flag.Bool("print", false, "refresh Jira and GitHub, print the items and exit (no TUI)")
+	printOnly := flag.Bool("print", false, "refresh the sources, print the items and exit (no TUI)")
 	withAll := flag.Bool("all", false, "with --print: also run on-demand sources (like a Claude mail check)")
 	resetDismissed := flag.Bool("reset-dismissed", false, "show every item hidden with x again, then exit")
 	flag.Parse()

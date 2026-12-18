@@ -112,7 +112,7 @@ func TestKeysAndViews(t *testing.T) {
 	expect("Fix login redirect loop")
 
 	key("?")
-	expect("Tabs and views", "1 2 3 4", "refresh Jira and GitHub", "Symbols", "Sources")
+	expect("Tabs and views", "1 2 3 4", "Agenda, Issues, Code, Inbox", "refresh, except on-demand", "Symbols", "Sources")
 	key("?")
 	key("h")
 	key("l")
@@ -697,7 +697,7 @@ func TestDraftReply(t *testing.T) {
 		t.Fatalf("while drafting:\n%s", s)
 	}
 	do(pending()) // the demo draft arrives
-	if s := screen(); !strings.Contains(s, "Draft saved in Gmail") || !strings.Contains(s, "Your draft") ||
+	if s := screen(); !strings.Contains(s, "Draft saved for") || !strings.Contains(s, "Your draft") ||
 		!strings.Contains(s, "(say yes)") || !strings.Contains(s, "drafted") {
 		t.Fatalf("after drafting:\n%s", s)
 	}
@@ -747,7 +747,7 @@ func TestReadMailAndMarkRead(t *testing.T) {
 		t.Fatalf("expanded thread:\n%s", s)
 	}
 	do(tea.KeyPressMsg{Text: "I", Code: 'I'})
-	if s := screen(); !strings.Contains(s, "Marked “Reply to Marta about the Q1 estimate” as read in Gmail") ||
+	if s := screen(); !strings.Contains(s, "Marked “Reply to Marta about the Q1 estimate” as read.") ||
 		strings.Contains(s, "Q1 estimate  ") || !strings.Contains(s, "Unread · 3") {
 		t.Fatalf("after I:\n%s", s)
 	}

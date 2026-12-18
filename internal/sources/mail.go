@@ -105,7 +105,7 @@ func takeSaved(path string) (string, error) {
 // the tool through with exactly that thread and label, nothing else.
 func (c Claude) MarkRead(ctx context.Context, ref string) error {
 	if c.MarkReadTool == "" {
-		return errors.New("marking read is off: set mark_read_tool in the [claude] section of the config")
+		return errors.New("marking read is off: set this source's mark-read tool (press s)")
 	}
 	if !threadID.MatchString(ref) {
 		return fmt.Errorf("%q is not a thread id", ref)

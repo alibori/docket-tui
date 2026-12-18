@@ -82,7 +82,7 @@ type Model struct {
 	reply    textinput.Model          // those instructions
 	drafting map[string]bool          // item ids Claude is drafting a reply for
 	drafts   map[string]sources.Draft // replies drafted this session, by item id
-	marking  map[string]bool          // item ids being marked read in Gmail
+	marking  map[string]bool          // item ids being marked read in the mail service
 	expanded bool                     // mail popup: show every message in full
 
 	flash    string
@@ -328,7 +328,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if it, ok := m.selected(); ok && it.ID == msg.it.ID {
 			m.showDetail = false
 		}
-		m.flash, m.flashErr = "Marked “"+msg.it.Title+"” as read in Gmail.", false
+		m.flash, m.flashErr = "Marked “"+msg.it.Title+"” as read.", false
 		return m, m.load
 	case draftMsg:
 		delete(m.drafting, msg.it.ID)
@@ -338,7 +338,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.drafts[msg.it.ID] = msg.d
-		m.flash, m.flashErr = "Draft saved in Gmail for “"+msg.it.Title+"”, not sent. Read it there before sending (o opens the thread).", false
+		m.flash, m.flashErr = "Draft saved for “"+msg.it.Title+"”, not sent. Read it in your mail before sending (o opens the thread).", false
 		return m, nil
 	case dismissMsg:
 		m.flash, m.flashErr = "Dismissed “"+msg.title+"”. Press u to undo.", false

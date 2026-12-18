@@ -80,7 +80,7 @@ var threadID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 // instructions are the user's own words for the reply; may be empty.
 func (c Claude) Draft(ctx context.Context, ref, instructions string) (Draft, error) {
 	if c.DraftTool == "" {
-		return Draft{}, errors.New("drafting is off: set draft_tool in the [claude] section of the config")
+		return Draft{}, errors.New("drafting is off: set this source's draft tool (press s)")
 	}
 	if !threadID.MatchString(ref) {
 		return Draft{}, fmt.Errorf("%q is not a thread id", ref)

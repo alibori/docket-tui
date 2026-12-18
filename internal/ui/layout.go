@@ -192,7 +192,7 @@ func (m Model) helpView(h int) string {
 	}
 	keysCol := strings.Join([]string{
 		group("Tabs and views",
-			row("1 2 3 4", "Agenda, Jira, GitHub, Mail (or tab)"),
+			row("1 2 3 4", strings.Join(tabTitles[:], ", ")+" (or tab)"),
 			row("d w m", "Agenda by Day, Week or Month"),
 			row("← →", "previous / next day, week or month"),
 			row("t", "back to today")),
@@ -201,14 +201,14 @@ func (m Model) helpView(h int) string {
 			row("enter", "details (in Month: open that day)"),
 			row("o", "open in the browser"),
 			row("x", "dismiss, or mark mail done (here only)"),
-			row("D", "mail: Claude drafts a reply in Gmail"),
-			row("I", "mail: mark as read in Gmail"),
+			row("D", "mail: Claude drafts a reply (never sends)"),
+			row("I", "mail: mark as read"),
 			row("u", "undo the last dismiss")),
 		group("Find",
 			row("/", "filter by text"),
 			row("f", "this tab's filters (Needs me, …)")),
 		group("Other",
-			row("r", "refresh Jira and GitHub"),
+			row("r", "refresh, except on-demand sources"),
 			row("R", "refresh all, on-demand sources too"),
 			row("s", "settings"),
 			row("q", "quit")),
@@ -316,7 +316,7 @@ func (m Model) statusBar() string {
 func (m Model) footer() string {
 	switch {
 	case m.replying != nil:
-		return " " + m.st.title.Render("Reply instructions for Claude ") + m.reply.View() + "  " + m.hint("enter", "draft in Gmail") + "  " + m.hint("esc", "cancel")
+		return " " + m.st.title.Render("Reply instructions for Claude ") + m.reply.View() + "  " + m.hint("enter", "save draft") + "  " + m.hint("esc", "cancel")
 	case m.filtering:
 		return " " + m.st.title.Render("Filter ") + m.filter.View() + "  " + m.hint("enter", "apply") + "  " + m.hint("esc", "clear")
 	case m.flash != "":

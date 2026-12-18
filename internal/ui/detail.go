@@ -70,7 +70,7 @@ func (m Model) draftLines(it model.Item, w int) []string {
 		}
 		return nil
 	}
-	lines := []string{"", m.st.title.Render("Your draft") + m.st.muted.Render(" · saved in Gmail, not sent")}
+	lines := []string{"", m.st.title.Render("Your draft") + m.st.muted.Render(" · saved in your mail, not sent")}
 	if d.To != "" {
 		lines = append(lines, m.st.muted.Render(fit("To", 10))+m.st.text.Render(ansiFit(d.To, w-10)))
 	}
@@ -80,7 +80,7 @@ func (m Model) draftLines(it model.Item, w int) []string {
 	return lines
 }
 
-// mailContent is the email thread as Gmail returned it, oldest first. Like
+// mailContent is the email thread as the mail service returned it, oldest first. Like
 // Gmail, read older messages fold to one line ("Sender · date  text…");
 // the latest and unread ones stay open, and e opens them all.
 func (m Model) mailContent(it model.Item, d sources.Details, w int) []string {
