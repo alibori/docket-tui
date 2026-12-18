@@ -297,7 +297,8 @@ func (m Model) mailTag(it model.Item) cell {
 	return cell{tag, 19, st}
 }
 
-// mailDate is Gmail's list date: the time today, else the day.
+// mailDate is a mail list's date: the time today, else the day (day
+// first, like every other date in docket).
 func mailDate(t, now time.Time) string {
 	switch {
 	case model.SameDay(t, now):
@@ -305,7 +306,7 @@ func mailDate(t, now time.Time) string {
 	case t.Year() == now.Year():
 		return t.Format("2 Jan")
 	}
-	return t.Format("1/2/06")
+	return t.Format("2 Jan 06")
 }
 
 // titleCell is an item's title. Items read by AI keep full weight (their

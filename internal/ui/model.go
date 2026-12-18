@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"os/exec"
 	"runtime"
 	"slices"
@@ -1034,11 +1035,13 @@ func (m Model) openSelected() tea.Cmd {
 		if !strings.HasPrefix(url, "https://") && !strings.HasPrefix(url, "http://") {
 			return flashMsg("This item has no link to open.")
 		}
-		opener := "xdg-open"
+		cmd := exec.Command("xdg-open", url)
 		if runtime.GOOS == "darwin" {
-			opener = "open"
+			cmd = exec.Command("open", url)
 		}
-		cmd := exec.Command(opener, url)
+		if b := strings.Fields(os.Getenv("BROWSER")); len(b) > 0 { // e.g. wslview on WSL; run without a shell
+			cmd = exec.Command(b[0], append(b[1:], url)...)
+		}
 		if err := cmd.Start(); err != nil {
 			slog.Error("open url", "url", url, "err", err)
 			return flashMsg("open failed: " + err.Error())

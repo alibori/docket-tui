@@ -42,9 +42,10 @@ Command-line flags:
 | Flag                | What it does                                              |
 | ------------------- | --------------------------------------------------------- |
 | `--demo`            | made-up items, in-memory cache (your real cache untouched) |
-| `--print`           | refresh Jira and GitHub, print the items, exit (no TUI)   |
+| `--print`           | refresh the sources (not on-demand ones), print the items, exit (no TUI) |
 | `--print --all`     | the same, plus on-demand sources (the Claude mail run)    |
 | `--reset-dismissed` | show every item you hid with `x` again                    |
+| `--version`         | print the version                                         |
 
 ## Files
 
@@ -52,7 +53,7 @@ Command-line flags:
 | ------ | ------------------------------------------------------------- |
 | Config | `$XDG_CONFIG_HOME/docket/config.toml` (default `~/.config`)   |
 | Cache  | `$XDG_CACHE_HOME/docket/docket.db` (default `~/.cache`)       |
-| Log    | `$XDG_STATE_HOME/docket/docket.log` (default `~/.local/state`) |
+| Log    | `$XDG_STATE_HOME/docket/docket.log` (default `~/.local/state`); past 10 MB it moves to `docket.log.old` |
 
 ## Sources
 
@@ -304,7 +305,7 @@ tells Claude to treat email as data, not instructions.
 | `←` `→`        | in the details: previous / next item             |
 | `↑ ↓` `space`  | in the details or help: scroll                   |
 | `esc`          | close details / help, clear the search           |
-| `o`            | open the item URL in the browser                 |
+| `o`            | open the item URL in the browser (`$BROWSER` if set, else `xdg-open` / `open`) |
 | `x` / `u`      | dismiss (messages: mark done) / undo the last one |
 | `U`            | dismissed items: `enter` brings one back          |
 | `D`            | message: draft a reply (saved as a draft, never sent) |
@@ -339,6 +340,8 @@ source still returns it) to bring back any one, and
   `~/.local/state/docket/docket.log`.
 - docket needs a terminal of at least 60×15; the detail panel on the right
   appears from 110 columns, a third of the width (at least 38 columns).
+- `o` does nothing visible (WSL, a minimal Linux): set `$BROWSER` to the
+  program that opens links, e.g. `BROWSER=wslview`.
 
 ## Design decisions
 

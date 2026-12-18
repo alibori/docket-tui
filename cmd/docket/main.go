@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -35,16 +36,26 @@ func run() error {
 	printOnly := flag.Bool("print", false, "refresh the sources, print the items and exit (no TUI)")
 	withAll := flag.Bool("all", false, "with --print: also run on-demand sources (like a Claude mail check)")
 	resetDismissed := flag.Bool("reset-dismissed", false, "show every item hidden with x again, then exit")
+	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
 	if *guard != "" {
 		os.Exit(sources.Guard(*guard, *guardPin, os.Stdin, os.Stderr))
+	}
+	if *showVersion {
+		fmt.Println("docket", version())
+		return nil
 	}
 
 	// Logs go to a file: anything on stdout would corrupt the TUI.
 	if err := os.MkdirAll(config.StateDir(), 0o700); err != nil {
 		return err
 	}
-	logFile, err := os.OpenFile(filepath.Join(config.StateDir(), "docket.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	logPath := filepath.Join(config.StateDir(), "docket.log")
+	// One old log is kept, so the file never grows past about twice maxLog.
+	if fi, err := os.Stat(logPath); err == nil && fi.Size() > maxLog {
+		_ = os.Rename(logPath, logPath+".old") // failing only means the log keeps growing
+	}
+	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
@@ -52,9 +63,11 @@ func run() error {
 	slog.SetDefault(slog.New(slog.NewTextHandler(logFile, nil)))
 
 	cfgPath := filepath.Join(config.Dir(), "config.toml")
-	cfg, created, err := config.Load(cfgPath)
-	if err != nil {
-		return err // unparsable file: don't let the settings form overwrite it
+	cfg, created := config.Defaults(), false
+	if _, err := os.Stat(cfgPath); !*demo || err == nil { // --demo writes no config of its own
+		if cfg, created, err = config.Load(cfgPath); err != nil {
+			return err // unparsable file: don't let the settings form overwrite it
+		}
 	}
 	exe, err := os.Executable()
 	if err != nil {
@@ -127,6 +140,27 @@ func run() error {
 		slog.Warn("quit: background work did not stop in time")
 	}
 	return err
+}
+
+// maxLog is the size at which the log starts over (the old one is kept).
+const maxLog = 10 << 20
+
+// version is the module version go install stamps in, or the VCS revision
+// of a build from a clone.
+func version() string {
+	bi, ok := debug.ReadBuildInfo()
+	if !ok {
+		return "unknown"
+	}
+	if v := bi.Main.Version; v != "" && v != "(devel)" {
+		return v
+	}
+	for _, s := range bi.Settings {
+		if s.Key == "vcs.revision" && len(s.Value) >= 12 {
+			return "devel " + s.Value[:12]
+		}
+	}
+	return "devel"
 }
 
 // buildSources returns a function building the configured sources; the
