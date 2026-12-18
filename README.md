@@ -131,10 +131,6 @@ draft_tool = "mcp__claude_ai_Gmail__create_draft"         # for D; "" = off
 mark_read_tool = "mcp__claude_ai_Gmail__unlabel_thread"   # for I; "" = off
 ```
 
-A config from before named sources (`[jira]`, `[github]`, `[claude]`) is
-converted on the first start: the old file is kept as `config.toml.bak` and
-the Jira token moves to its new keyring entry.
-
 ## GitHub
 
 The token is the source's own (set with `s`) or else comes from `gh auth token`
@@ -459,8 +455,8 @@ source still returns it) to bring back any one, and
   id come from the same run; the id is kept only if it looks like one
   (letters, digits, `-`, `_`), since it goes into the drafting prompt.
 - **Mail items are replaced on every check** rather than added up, so reading
-  an email in Gmail clears it from docket (an earlier version only read new
-  mail and kept items for a week, which drifted from Gmail). An item's id is a
+  an email in Gmail clears it from docket (adding up new mail drifts from
+  what is unread in the mailbox). An item's id is a
   hash of its thread URL (or title), so a dismissed thread stays dismissed.
 - **Claude output** is validated element by element: the title must be
   non-empty, the kind "needs_reply", "task" or "fyi", and the due

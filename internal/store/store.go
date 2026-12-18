@@ -58,37 +58,10 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	// Caches from before these columns existed.
-	for _, col := range []string{"detail", "stage", "ref"} {
-		if _, err := db.Exec(`ALTER TABLE items ADD COLUMN ` + col + ` TEXT NOT NULL DEFAULT ''`); err != nil &&
-			!strings.Contains(err.Error(), "duplicate column") {
-			db.Close()
-			return nil, err
-		}
-	}
-	if err := migrate(db); err != nil {
-		db.Close()
-		return nil, err
-	}
 	return &Store{db}, nil
 }
 
-// migrate brings caches from older docket versions up to date.
-func migrate(db *sql.DB) error {
-	var v int
-	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
-		return err
-	}
-	if v < 2 { // generic kinds and ids prefixed by the source's name
-		_, err := db.Exec(`DELETE FROM items;
-			UPDATE OR REPLACE dismissed SET id = 'github:' || substr(id, 4) WHERE id LIKE 'gh:%';
-			UPDATE OR REPLACE sync SET fetcher = 'mail' WHERE fetcher = 'claude';
-			PRAGMA user_version = 2`)
-		return err
-	}
-	return nil
-}
-
+// Close closes the database.
 func (s *Store) Close() error { return s.db.Close() }
 
 // Items are the cached items, without the dismissed ones.

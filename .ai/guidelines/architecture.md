@@ -27,8 +27,8 @@ config.toml + OS keyring ──► config.Instances ──► []sources.Instance
 | `internal/model`    | `Item`, kinds, stages, `Clean`/`CleanItem`, date helpers             |
 | `internal/sources`  | `Source`, `Detailer`, `Drafter`, `MailActor`; the type registry; Jira, GitHub, Claude mail, command, demo |
 | `internal/refresh`  | `Run`: fetch one source and store its snapshot                       |
-| `internal/store`    | SQLite cache: items, `dismissed`, `sync`; schema upgrades via `PRAGMA user_version` |
-| `internal/config`   | `config.toml` load/save/migrate, secrets in keyring, themes, XDG dirs |
+| `internal/store`    | SQLite cache: items, `dismissed`, `sync`, `prefs`                     |
+| `internal/config`   | `config.toml` load/save, secrets in keyring, themes, XDG dirs         |
 | `internal/ui`       | Bubble Tea v2 model: `model.go` (state, Update, keys), `layout.go` (header, help, footer, status bar), `tabs.go`, `day/week/month.go`, `detail.go`, `filters.go`, `settings.go`, `styles.go` |
 
 ## Invariants: do not break
@@ -55,4 +55,6 @@ config.toml + OS keyring ──► config.Instances ──► []sources.Instance
 - **Config problems don't stop docket**: a bad source is left out and named
   in the footer. Only invalid TOML stops startup.
 - **Single SQLite connection** (`SetMaxOpenConns(1)`), WAL, busy timeout.
-  Schema changes: add a step in `store.migrate` and bump `user_version`.
+  Schema changes: the schema in `store.go` is version 0 (`PRAGMA
+  user_version`); a change adds an upgrade step in `store.Open` that runs
+  when `user_version` is lower, then bumps it.

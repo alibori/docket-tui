@@ -1,10 +1,8 @@
 package store
 
 import (
-	"database/sql"
 	"errors"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -72,76 +70,6 @@ func TestDismiss(t *testing.T) {
 	}
 	if n, err := s.ResetDismissed(); n != 2 || err != nil {
 		t.Fatalf("reset = %d %v", n, err)
-	}
-}
-
-func TestOpenUpgradesOldCache(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "old.db")
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`CREATE TABLE items (id TEXT PRIMARY KEY, fetcher TEXT NOT NULL, source TEXT NOT NULL, kind TEXT NOT NULL,
-		title TEXT NOT NULL, status TEXT NOT NULL, priority INTEGER NOT NULL, due INTEGER, updated_at INTEGER NOT NULL,
-		url TEXT NOT NULL, inferred INTEGER NOT NULL);
-		INSERT INTO items VALUES ('jira:A-1','jira','jira','issue','old','To Do',0,NULL,0,'',0);`); err != nil {
-		t.Fatal(err)
-	}
-	db.Close()
-
-	s, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	s.Replace("claude", []model.Item{{ID: "mail:1", Detail: "From: Marta\n\nNeeds the estimate"}})
-	items, err := s.Items()
-	if err != nil || len(items) != 1 { // the old row went with the v2 migration; the new columns work
-		t.Fatalf("items=%+v err=%v", items, err)
-	}
-	if s2, err := Open(path); err != nil { // opening again must not fail on the existing column
-		t.Fatal(err)
-	} else {
-		s2.Close()
-	}
-}
-
-// A cache from before named sources: items go (they are refetched), GitHub
-// dismissals and the mail sync state follow the new names.
-func TestMigrateV2(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "old.db")
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(schema + `
-		INSERT INTO items (id, fetcher, source, kind, title, status, priority, updated_at, url, inferred) VALUES ('gh:a/b#1', 'github', 'github', 'pr_mine', 't', '', 0, 0, '', 0);
-		INSERT INTO dismissed VALUES ('gh:a/b#2', 1), ('jira:P-1', 1);
-		INSERT INTO sync (fetcher, last_sync) VALUES ('claude', 5);`); err != nil {
-		t.Fatal(err)
-	}
-	db.Close()
-	st, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-	if items, _ := st.Items(); len(items) != 0 {
-		t.Errorf("items = %v", items)
-	}
-	var ids []string
-	rows, _ := st.db.Query(`SELECT id FROM dismissed ORDER BY id`)
-	for rows.Next() {
-		var id string
-		rows.Scan(&id)
-		ids = append(ids, id)
-	}
-	rows.Close()
-	if strings.Join(ids, ",") != "github:a/b#2,jira:P-1" {
-		t.Errorf("dismissed = %v", ids)
-	}
-	if syncs, _ := st.Syncs(); syncs["mail"].Last.Unix() != 5 {
-		t.Errorf("syncs = %v", syncs)
 	}
 }
 

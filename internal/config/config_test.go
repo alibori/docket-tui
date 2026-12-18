@@ -73,59 +73,6 @@ func TestSaveRoundTrip(t *testing.T) {
 	}
 }
 
-// A config from before named sources becomes named sources, keeps a copy,
-// and the Jira token moves to its new keyring entry.
-func TestMigrateOldConfig(t *testing.T) {
-	keyring.MockInit()
-	keyring.Set("docket", "jira-api-token", "tok")
-	path := filepath.Join(t.TempDir(), "config.toml")
-	old := `[jira]
-base_url = "https://x.atlassian.net"
-email = "a@b.c"
-jql = "project = X"
-hide_statuses = ["Done", "Ready"]
-status_order = []
-
-[github]
-orgs = ["acme"]
-
-[claude]
-command = "claude"
-allowed_tools = ["mcp__claude_ai_Gmail__search_threads"]
-interval_minutes = 15
-draft_tool = ""
-mark_read_tool = "mcp__claude_ai_Gmail__unlabel_thread"
-`
-	os.WriteFile(path, []byte(old), 0o600)
-	cfg, created, err := Load(path)
-	if err != nil || created {
-		t.Fatalf("created=%v err=%v", created, err)
-	}
-	if len(cfg.Sources) != 3 {
-		t.Fatalf("sources: %+v", cfg.Sources)
-	}
-	j, g, m := cfg.Sources[0], cfg.Sources[1], cfg.Sources[2]
-	if j.Name != "jira" || j.Values.Str("jql") != "project = X" || !reflect.DeepEqual(j.Values.List("hide_statuses"), []string{"Done", "Ready"}) {
-		t.Errorf("jira: %+v", j)
-	}
-	if g.Name != "github" || !reflect.DeepEqual(g.Values.List("orgs"), []string{"acme"}) {
-		t.Errorf("github: %+v", g)
-	}
-	if m.Name != "mail" || m.Type != "claude-mail" || m.Values.Int("interval_minutes") != 15 || m.Values.Str("draft_tool") != "" {
-		t.Errorf("mail: %+v", m)
-	}
-	if b, _ := os.ReadFile(path + ".bak"); string(b) != old {
-		t.Error("no backup of the old file")
-	}
-	if tok, _ := Secret("jira", sources.Field{Key: "api_token"}); tok != "tok" {
-		t.Errorf("token not moved: %q", tok)
-	}
-	// Loading again reads the new file as it is.
-	if again, _, _ := Load(path); len(again.Sources) != 3 || again.Sources[2].Values.Str("draft_tool") != "" {
-		t.Errorf("reload: %+v", again)
-	}
-}
-
 func TestSecrets(t *testing.T) {
 	keyring.MockInit()
 	f := sources.Field{Key: "api_token", Env: "JIRA_API_TOKEN"}

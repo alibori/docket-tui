@@ -194,26 +194,19 @@ func xdg(env, fallback string) string {
 }
 
 // Load reads the config at path. If the file does not exist it writes one
-// with the defaults and returns created=true. A file from before named
-// sources ([jira], [github], [claude]) is converted: the old one is kept as
-// path + ".bak" and the Jira token moves to its new keyring entry.
+// with the defaults and returns created=true.
 func Load(path string) (cfg Config, created bool, err error) {
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 		cfg = Defaults()
 		return cfg, true, Save(path, cfg)
 	}
 	var raw struct {
-		Theme                string
-		Sources              map[string]map[string]any `toml:"sources"`
-		Jira, GitHub, Claude map[string]any
+		Theme   string
+		Sources map[string]map[string]any `toml:"sources"`
 	}
 	md, err := toml.DecodeFile(path, &raw)
 	if err != nil {
 		return cfg, false, fmt.Errorf("%s: %w", path, err)
-	}
-	if raw.Sources == nil && (raw.Jira != nil || raw.GitHub != nil || raw.Claude != nil) {
-		cfg = migrate(raw.Jira, raw.GitHub, raw.Claude)
-		return cfg, false, saveMigrated(path, cfg)
 	}
 	cfg.Theme = raw.Theme
 	for _, k := range md.Keys() { // file order, which md.Keys keeps
@@ -232,50 +225,6 @@ func Load(path string) (cfg Config, created bool, err error) {
 		cfg.Sources = append(cfg.Sources, s)
 	}
 	return cfg, false, nil
-}
-
-// migrate converts the settings of docket before named sources.
-func migrate(jira, github, claude map[string]any) Config {
-	var cfg Config
-	pick := func(from map[string]any, keys ...string) sources.Settings {
-		s := sources.Settings{}
-		for _, k := range keys {
-			if v, ok := from[k]; ok {
-				s[k] = v
-			}
-		}
-		return s
-	}
-	if url, _ := jira["base_url"].(string); url != "" {
-		cfg.Sources = append(cfg.Sources, Source{Name: "jira", Type: "jira",
-			Values: pick(jira, "base_url", "email", "jql", "hide_statuses", "status_order")})
-	}
-	cfg.Sources = append(cfg.Sources, Source{Name: "github", Type: "github", Values: pick(github, "orgs")}) // it was always on
-	if tools, _ := claude["allowed_tools"].([]any); len(tools) > 0 {
-		cfg.Sources = append(cfg.Sources, Source{Name: "mail", Type: "claude-mail",
-			Values: pick(claude, "command", "allowed_tools", "interval_minutes", "draft_tool", "mark_read_tool")})
-	}
-	return cfg
-}
-
-func saveMigrated(path string, cfg Config) error {
-	old, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(path+".bak", old, 0o600); err != nil {
-		return err
-	}
-	if _, i := cfg.Find("jira"); i >= 0 { // the token's old keyring entry
-		tok, err := keyring.Get(keyringService, "jira-api-token")
-		if err == nil && tok != "" {
-			if err := SetSecret("jira", "api_token", tok); err != nil {
-				return fmt.Errorf("move the Jira token in the keyring: %w", err)
-			}
-		}
-	}
-	slog.Info("config: converted to named sources", "backup", path+".bak")
-	return Save(path, cfg)
 }
 
 // Save writes cfg to path (atomically, mode 0600), with comments that
