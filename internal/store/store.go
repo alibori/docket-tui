@@ -3,6 +3,7 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"strings"
 	"time"
 
@@ -36,6 +37,10 @@ CREATE TABLE IF NOT EXISTS sync (
 	fetcher   TEXT PRIMARY KEY,
 	last_sync INTEGER NOT NULL DEFAULT 0, -- last successful sync, unix seconds
 	error     TEXT NOT NULL DEFAULT ''    -- last error, '' after a success
+);
+CREATE TABLE IF NOT EXISTS prefs ( -- small UI choices kept between runs
+	key   TEXT PRIMARY KEY,
+	value TEXT NOT NULL
 );`
 
 type Store struct{ db *sql.DB }
@@ -237,4 +242,19 @@ func (s *Store) Syncs() (map[string]SyncState, error) {
 		out[name] = st
 	}
 	return out, rows.Err()
+}
+
+// Pref returns a saved UI choice; ok is false if it was never saved.
+func (s *Store) Pref(key string) (value string, ok bool, err error) {
+	err = s.db.QueryRow(`SELECT value FROM prefs WHERE key = ?`, key).Scan(&value)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	return value, err == nil, err
+}
+
+// SetPref saves a UI choice.
+func (s *Store) SetPref(key, value string) error {
+	_, err := s.db.Exec(`INSERT OR REPLACE INTO prefs (key, value) VALUES (?, ?)`, key, value)
+	return err
 }

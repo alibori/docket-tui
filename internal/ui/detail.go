@@ -24,7 +24,18 @@ func (m Model) detailLines(it model.Item, w int) []string {
 		return strings.Split(st.Width(w).Render(s), "\n")
 	}
 
-	field("Status", it.Status)
+	var text []string // e.g. what the email asks; its sender and subject are fields, first
+	for _, para := range strings.Split(it.Detail, "\n") {
+		k, v, _ := strings.Cut(para, ": ")
+		if it.Kind == model.KindMessage && (k == "From" || k == "Subject") {
+			field(k, v)
+		} else if para != "" || len(text) > 0 {
+			text = append(text, wrap(m.st.soft, para)...)
+		}
+	}
+	if it.Kind != model.KindMessage { // a message's status is in the head: "needs your reply"
+		field("Status", it.Status)
+	}
 	if it.Due != nil {
 		due := it.Due.Format("Mon 2 Jan 2006")
 		if model.BucketOf(it, m.now) == model.Overdue {
@@ -41,17 +52,16 @@ func (m Model) detailLines(it model.Item, w int) []string {
 	} else if !it.UpdatedAt.IsZero() {
 		field("Updated", ago(it.UpdatedAt, m.now))
 	}
-	field("Link", it.URL)
+	if w >= 60 { // too short to read in the side panel, and o opens it
+		field("Link", it.URL)
+	}
 
-	lines := []string{m.st.marker(it) + " " + m.st.src(it.Source).Render(m.label(it.Source)) + m.st.muted.Render(" · "+kindLabel(it)), ""}
+	lines := []string{m.itemHead(it), ""}
 	lines = append(lines, wrap(m.st.title, it.Title)...)
 	lines = append(lines, "")
 	lines = append(lines, fields...)
-	if it.Detail != "" { // e.g. who sent the email and what it asks
-		lines = append(lines, "")
-		for _, para := range strings.Split(it.Detail, "\n") {
-			lines = append(lines, wrap(m.st.soft, para)...)
-		}
+	if len(text) > 0 {
+		lines = append(append(lines, ""), text...)
 	}
 	lines = append(lines, m.draftLines(it, w)...)
 	if it.Inferred {
@@ -65,8 +75,8 @@ func (m Model) detailLines(it model.Item, w int) []string {
 func (m Model) draftLines(it model.Item, w int) []string {
 	d, ok := m.drafts[it.ID]
 	if !ok {
-		if m.drafting[it.ID] {
-			return []string{"", m.st.muted.Render("Claude is drafting a reply…")}
+		if start, busy := m.drafting[it.ID]; busy {
+			return []string{"", m.st.muted.Render("Claude is drafting a reply… " + elapsed(start, m.now))}
 		}
 		return nil
 	}
@@ -91,7 +101,7 @@ func (m Model) mailContent(it model.Item, d sources.Details, w int) []string {
 			subject = f[1]
 		}
 	}
-	lines := []string{m.st.marker(it) + " " + m.st.src(it.Source).Render(m.label(it.Source)) + m.st.muted.Render(" · "+kindLabel(it)), ""}
+	lines := []string{m.itemHead(it), ""}
 	lines = append(lines, wrap(m.st.title, subject)...)
 	if n := len(d.Comments); n > 1 {
 		lines = append(lines, m.st.muted.Render(fmt.Sprintf("%d messages", n)))
@@ -154,9 +164,12 @@ func (m Model) detailContent(w int) []string {
 	e, fetched := m.details[it.ID]
 	switch {
 	case !fetched:
+		if _, ok := m.sourceOf(it).(sources.Detailer); ok && it.Kind == model.KindMessage && it.Ref != "" {
+			return append(m.detailLines(it, w), "", m.st.muted.Render("Press enter to read the whole message."))
+		}
 		return m.detailLines(it, w)
 	case e.loading && it.Kind == model.KindMessage:
-		return append(m.detailLines(it, w), "", m.st.muted.Render("Fetching the message (an AI run can take up to a minute)…"))
+		return append(m.detailLines(it, w), "", m.st.muted.Render("Fetching the message… "+elapsed(e.started, m.now)+" (an AI run can take up to a minute)"))
 	case e.loading:
 		return append(m.detailLines(it, w), "", m.st.muted.Render("Loading description and comments…"))
 	case e.err != nil && it.Kind == model.KindMessage:
@@ -169,7 +182,7 @@ func (m Model) detailContent(w int) []string {
 
 	// Full view: what you came to read first, reference fields last.
 	wrap := func(st lipgloss.Style, s string) []string { return strings.Split(st.Width(w).Render(s), "\n") }
-	lines := []string{m.st.marker(it) + " " + m.st.src(it.Source).Render(m.label(it.Source)) + m.st.muted.Render(" · "+kindLabel(it)), ""}
+	lines := []string{m.itemHead(it), ""}
 	lines = append(lines, wrap(m.st.title, it.Title)...)
 	var facts []string
 	if it.Status != "" {
@@ -219,36 +232,52 @@ func (m Model) detailContent(w int) []string {
 	return lines
 }
 
-// Popup geometry: content width, and how many content lines fit.
+// detailWidth is the popup's content width.
 func (m Model) detailWidth() int { return min(m.w-10, 100) }
-func (m Model) detailPage() int  { return max(3, m.h-2-8) } // body minus border, padding, hint line
 
 func (m Model) maxScroll() int {
-	return max(0, len(m.detailContent(m.detailWidth()))-m.detailPage())
+	return max(0, len(m.detailContent(m.detailWidth()))-m.popupPage())
 }
 
 func (m Model) detailView(h int) string {
-	it, ok := m.selected()
-	if !ok {
-		return ""
-	}
-	w, page := m.detailWidth(), m.detailPage()
+	w, page := m.detailWidth(), m.popupPage()
 	lines := m.detailContent(w)
 	top := min(m.scroll, max(0, len(lines)-page))
 	shown := lines[top:min(len(lines), top+page)]
-
-	hints := m.hint("o", "open in browser") + "  " + m.hint("x", "dismiss") + "  " + m.hint("esc", "close")
-	if it.Kind == model.KindMessage {
-		hints = m.hint("o", "open in browser") + "  " + m.hint("D", "draft reply") + "  " + m.hint("I", "mark read") + "  " + m.hint("x", "done") + "  " + m.hint("esc", "close")
-		if e := m.details[it.ID]; len(e.d.Comments) > 1 && !e.loading {
-			hints += "  " + m.hint("e", map[bool]string{false: "expand all", true: "fold"}[m.expanded])
-		}
-	}
-	if len(lines) > page {
-		hints += "  " + m.hint("↑ ↓", fmt.Sprintf("scroll · %d%%", 100*(top+len(shown))/len(lines)))
-	}
-	box := m.st.box.Render(block(strings.Join(shown, "\n"), w, len(shown)) + "\n\n" + hints)
+	box := m.st.box.Render(block(strings.Join(shown, "\n"), w, len(shown)))
 	return lipgloss.Place(m.w, h, lipgloss.Center, lipgloss.Center, box)
+}
+
+// detailHints are the detail popup's keys, for the footer.
+func (m Model) detailHints() []string {
+	it, ok := m.selected()
+	if !ok {
+		return nil
+	}
+	hints := []string{m.hint("esc", "close"), m.hint("o", "browser")}
+	if it.Kind == model.KindMessage {
+		hints = append(hints, m.hint("x", "done"), m.hint("D", "draft reply"), m.hint("I", "mark read"))
+		if e := m.details[it.ID]; len(e.d.Comments) > 1 && !e.loading {
+			hints = append(hints, m.hint("e", map[bool]string{false: "expand all", true: "fold"}[m.expanded]))
+		}
+	} else {
+		hints = append(hints, m.hint("x", "dismiss"))
+	}
+	hints = append(hints, m.hint("← →", "previous/next"))
+	if n := len(m.detailContent(m.detailWidth())); n > m.popupPage() {
+		hints = append(hints, m.scrollHint(n))
+	}
+	return hints
+}
+
+// itemHead is an item's first line in the details: its marker and source,
+// and what it is when the source doesn't say ("needs your reply").
+func (m Model) itemHead(it model.Item) string {
+	head := m.st.marker(it) + " " + m.st.src(it.Source).Render(m.label(it.Source))
+	if k := kindLabel(it); k != "" {
+		head += m.st.muted.Render(" · " + k)
+	}
+	return head
 }
 
 // ansiFit truncates s to w cells without padding.

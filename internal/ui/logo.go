@@ -5,7 +5,6 @@ import (
 	_ "embed"
 	"image"
 	"image/png"
-	"strings"
 
 	tea "charm.land/bubbletea/v2"
 )
@@ -32,7 +31,7 @@ func mustPNG(b []byte) image.Image {
 
 const (
 	logoRows    = 3  // the picture's height; it includes the logo's own bottom padding
-	bigLogoFrom = 26 // terminal height from which the logo gets a row of its own
+	bigLogoFrom = 26 // terminal height from which the picture logo gets rows of its own
 )
 
 // sharpImages reports whether the terminal draws real pictures. With only
@@ -41,24 +40,23 @@ func (m Model) sharpImages() bool {
 	return m.imgProto != tea.ImageProtocolAuto && m.imgProto != tea.ImageProtocolHalfBlocks
 }
 
-// pictureLogo reports whether the header shows the wordmark as a picture.
+// pictureLogo reports whether the header shows the wordmark as a picture,
+// on rows of its own; otherwise the text wordmark starts the tab row.
 func (m Model) pictureLogo() bool { return m.sharpImages() && m.h >= bigLogoFrom }
 
-// logoBlock is the header's top: blank rows the picture is drawn over, or
-// the text wordmark (with a free row under it when there is room).
-func (m Model) logoBlock() string {
-	if m.pictureLogo() {
-		return strings.Repeat("\n", logoRows-1)
-	}
-	text := " " + m.st.active.Render("D") + m.st.title.Render("ocket") + m.st.active.Render("•")
-	if m.h >= bigLogoFrom {
-		text += "\n"
-	}
-	return text
+// wordmark is the logo in text: "Docket•" with a red D and dot.
+func (m Model) wordmark() string {
+	return m.st.active.Render("D") + m.st.title.Render("ocket") + m.st.active.Render("•")
 }
 
-// headerH is how many rows the header takes (logo, tabs, sub row, rule).
-func (m Model) headerH() int { return strings.Count(m.logoBlock(), "\n") + 1 + 3 }
+// headerH is how many rows the header takes: the picture's rows, if it
+// shows, then tabs, sub row and rule.
+func (m Model) headerH() int {
+	if m.pictureLogo() {
+		return logoRows + 3
+	}
+	return 3
+}
 
 // logoImage places the wordmark picture, or nothing when text is used or a
 // popup covers the header.

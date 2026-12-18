@@ -56,8 +56,8 @@ type styles struct {
 	t                                  palette
 	srcColor                           map[string]color.Color // by source name
 	text, soft, muted, title, selected lipgloss.Style
-	err, active, inactive, box         lipgloss.Style
-	today, key                         lipgloss.Style
+	err, active, box, today, key       lipgloss.Style
+	bar                                lipgloss.Style // the selection bar ▌: text colour, so red stays for alarms
 }
 
 // newStyles builds the styles; names are the configured sources, in order,
@@ -79,7 +79,7 @@ func newStyles(isDark bool, th config.Theme, names []string) styles {
 		selected: s.Background(t.selBg).Foreground(t.fg).Bold(true),
 		err:      s.Foreground(t.accent).Bold(true),
 		active:   s.Foreground(t.accent).Bold(true),
-		inactive: s.Foreground(t.muted),
+		bar:      s.Foreground(t.fg).Bold(true),
 		today:    s.Foreground(t.accent).Bold(true),
 		key:      s.Background(t.selBg).Foreground(t.fg).Bold(true).Padding(0, 1),
 		box:      s.Border(lipgloss.RoundedBorder()).BorderForeground(t.line).Padding(1, 2),

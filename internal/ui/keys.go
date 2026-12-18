@@ -8,7 +8,7 @@ type keyMap struct {
 	Open, Close, Browser, Refresh, RefreshAll, Filter key.Binding
 	Dismiss, Undo, Toggle, Settings, Help, Quit       key.Binding
 	Presets, NextTab, PrevTab, Draft, MarkRead        key.Binding
-	ExpandAll                                         key.Binding
+	ExpandAll, PageUp, PageDown, Top, Bottom          key.Binding
 }
 
 func b(keys ...string) key.Binding { return key.NewBinding(key.WithKeys(keys...)) }
@@ -37,6 +37,10 @@ var keys = keyMap{
 	Draft:      b("D"), // Claude drafts a reply to a mail, saved as a draft
 	MarkRead:   b("I"), // mark a mail read (Gmail's own shortcut)
 	ExpandAll:  b("e"), // mail popup: expand/collapse the older messages
+	PageUp:     b("pgup"),
+	PageDown:   b("pgdown"),
+	Top:        b("g", "home"),
+	Bottom:     b("G", "end"),
 	Settings:   b("s"),
 	Help:       b("?"),
 	Quit:       b("q", "ctrl+c"),

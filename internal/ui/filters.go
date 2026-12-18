@@ -1,13 +1,17 @@
 package ui
 
 import (
+	"context"
+	"log/slog"
 	"slices"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
 	"github.com/alibori/docket-tui/internal/model"
 	"github.com/alibori/docket-tui/internal/sources"
+	"github.com/alibori/docket-tui/internal/store"
 )
 
 // preset is a predefined filter; the ones that are on must all pass.
@@ -92,6 +96,40 @@ func defaultPresets() [tabCount][]bool {
 	return on
 }
 
+// presetsKey is where tab t's presets are saved: the names of the ones on.
+func presetsKey(t tabKind) string { return "presets." + tabTitles[t] }
+
+// loadPresets is which presets are on, per tab: as last saved, else the
+// defaults. Read once at start, before the screen shows.
+func loadPresets(st *store.Store) [tabCount][]bool {
+	on := defaultPresets()
+	for t, ps := range tabPresets {
+		v, ok, err := st.Pref(presetsKey(tabKind(t)))
+		if err != nil {
+			slog.Warn("load filters", "tab", tabTitles[t], "err", err)
+		}
+		if !ok {
+			continue
+		}
+		names := strings.Split(v, ",")
+		for i, p := range ps {
+			on[t][i] = slices.Contains(names, p.name)
+		}
+	}
+	return on
+}
+
+// savePresets saves the current tab's presets for the next run.
+func (m Model) savePresets() tea.Cmd {
+	key, on, st := presetsKey(m.tab), strings.Join(m.activePresets(), ","), m.opts.Store
+	return m.job(func(context.Context) tea.Msg {
+		if err := st.SetPref(key, on); err != nil {
+			return flashMsg("Couldn't save the filters for next time: " + err.Error())
+		}
+		return nil
+	})
+}
+
 func (m Model) aboutPreset(i int) string {
 	p := tabPresets[m.tab][i]
 	if p.about != "" {
@@ -147,21 +185,20 @@ func (m Model) extraPresets() bool {
 
 // pickerView is the f popup: a checklist of the current tab's presets.
 func (m Model) pickerView(h int) string {
-	lines := []string{m.st.title.Render("Filters · " + tabTitles[m.tab]), m.st.muted.Render("Items must pass every filter that is on."), ""}
+	lines := []string{m.st.title.Render("Filters · " + tabTitles[m.tab]), m.st.muted.Render("Items must pass every filter that is on. Kept for next time."), ""}
 	for i, p := range tabPresets[m.tab] {
 		box := m.st.muted.Render("[ ]")
 		if m.presetOn[m.tab][i] {
-			box = m.st.active.Render("[x]")
+			box = m.st.title.Render("[x]")
 		}
 		name := m.st.text.Render(fit(p.name, 20))
 		if i == m.pickSel {
-			box = m.st.active.Render("▌") + box
+			box = m.st.bar.Render("▌") + box
 			name = m.st.selected.Render(fit(p.name, 20))
 		} else {
 			box = " " + box
 		}
 		lines = append(lines, box+" "+name+"  "+m.st.muted.Render(m.aboutPreset(i)))
 	}
-	lines = append(lines, "", m.hint("↑ ↓", "move")+"  "+m.hint("space", "turn on/off")+"  "+m.hint("esc", "close"))
 	return lipgloss.Place(m.w, h, lipgloss.Center, lipgloss.Center, m.st.box.Render(strings.Join(lines, "\n")))
 }

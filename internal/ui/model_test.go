@@ -68,46 +68,67 @@ func TestKeysAndViews(t *testing.T) {
 	send(tea.WindowSizeMsg{Width: 140, Height: 40})
 	send(m.(Model).load())
 
-	expect("Overdue", "Due today", "No due date", "Fix login redirect loop", "synced: jira")
+	expect("Overdue", "Due today", "No due date", "Fix login redirect loop", "synced just now")
+	// Undated backlog stays in its tab; the day only counts it.
+	expect("1 more without a due date: Issues (press 2)")
+	if strings.Contains(screen(), "Upgrade the web framework") {
+		t.Fatal("undated backlog issue in today's Day view")
+	}
 	key("j")
 	key("enter")
-	expect("Mail · needs your reply", "Received", "Read by AI", "open in browser")
+	expect("Mail · needs your reply", "Received", "Read by AI", "o  browser", "esc  close")
+	key("right") // the popup moves to the next item
+	expect("Export invoices as CSV", "3 of 6")
 	key("esc")
 	expect("Overdue")
+	key("G") // last, then first
+	expect("6 of 6")
+	key("g")
+	expect("1 of 6")
 
 	key("w")
-	expect("previous/next week", "Mon", "Sun")
+	expect("← →  week", "Mon 14 Dec", "Sun 20 Dec")
 	key("j")
 	key("enter")
-	expect("open in browser")
+	expect("esc  close")
 	key("esc")
 
 	key("m")
-	expect("previous/next month", "Wed", "●")
-	key("right")
-	key("left")
-	key("j")
+	day := func() time.Time { return m.(Model).cursor }
+	start := day()
+	expect("pgup pgdn  month", "Wed", "Export invo")
+	key("right") // a day
+	key("j")     // a week
+	if got := day().Sub(start).Hours() / 24; got != 8 {
+		t.Fatalf("month: → and ↓ moved %v days, want 8", got)
+	}
+	send(tea.KeyPressMsg{Code: tea.KeyPgDown})
+	if day().Month() == start.AddDate(0, 0, 8).Month() {
+		t.Fatal("pgdn did not change the month")
+	}
 	key("enter")
-	expect("previous/next day")
-	key("t")
+	expect("← →  day")
 
-	// The GitHub tab lists only pull requests; 1 goes back to the Agenda.
+	// The GitHub tab lists only pull requests; t goes back to the Agenda, today.
 	key("3")
 	expect("Review requested", "Yours", "acme/web#88")
 	if strings.Contains(screen(), "Fix login redirect loop") {
 		t.Fatal("jira item on the GitHub tab")
 	}
-	key("1")
+	key("t")
+	if mm := m.(Model); mm.tab != tabAgenda || !model.SameDay(mm.cursor, time.Now()) {
+		t.Fatalf("t: tab %d, day %v", mm.tab, mm.cursor)
+	}
 
-	// Filter.
+	// Search.
 	key("/")
 	for _, r := range "marta" {
 		key(string(r))
 	}
 	key("enter")
-	expect("Reply to Marta")
+	expect("Reply to Marta", "Search: “marta”", "esc  clear search")
 	if strings.Contains(screen(), "Fix login redirect loop") {
-		t.Fatal("filter did not hide other items")
+		t.Fatal("search did not hide other items")
 	}
 	key("esc")
 	expect("Fix login redirect loop")
@@ -117,7 +138,7 @@ func TestKeysAndViews(t *testing.T) {
 	key("?")
 	key("h")
 	key("l")
-	expect("previous/next day")
+	expect("← →  day")
 }
 
 // settingsModel is a model whose sources are built from its config, like
@@ -364,7 +385,7 @@ func TestDetailsPopup(t *testing.T) {
 
 	// Mail item: sender and summary are already there, and x reads "done".
 	do(tea.KeyPressMsg{Text: "j", Code: 'j'})
-	if s := screen(); !strings.Contains(s, "From: Marta Puig") || !strings.Contains(s, "board meeting") || !strings.Contains(s, "x  done") {
+	if s := screen(); !strings.Contains(s, "From      Marta Puig") || !strings.Contains(s, "board meeting") || !strings.Contains(s, "x  done") {
 		t.Fatalf("mail panel:\n%s", s)
 	}
 	do(tea.KeyPressMsg{Text: "x", Code: 'x'})
@@ -493,7 +514,7 @@ func TestPresets(t *testing.T) {
 	if slices.Contains(titles(), "Cookie banner copy") || len(titles()) != 12 {
 		t.Fatalf("default: %q", titles())
 	}
-	if s := ansi.Strip(m.View().Content); !strings.Contains(s, "Filters: Hide finished") || !strings.Contains(s, "Agenda 12") || !strings.Contains(s, "Issues 6") {
+	if s := ansi.Strip(m.View().Content); !strings.Contains(s, "Filters: Hide finished") || strings.Contains(s, "Agenda 12") || !strings.Contains(s, "Issues 6") {
 		t.Errorf("header:\n%s", s)
 	}
 	key("f")
@@ -546,6 +567,23 @@ func TestPresets(t *testing.T) {
 	if s := ansi.Strip(m.View().Content); !strings.Contains(s, "Nothing passes the filters. Press  f  to change them.") {
 		t.Errorf("empty message:\n%s", s)
 	}
+
+	// Filters are kept for the next run, per tab.
+	key("1")
+	key("f")
+	var save tea.Cmd
+	m, save = m.Update(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}) // Hide finished off
+	if save == nil || save() != nil {
+		t.Fatal("filters not saved")
+	}
+	next := New(Options{Store: st, Config: config.Defaults(),
+		Sources: func(config.Config) ([]sources.Instance, error) { return sources.DemoInstances(), nil }})
+	if got := next.presetOn[tabAgenda]; !slices.Equal(got, m.(Model).presetOn[tabAgenda]) || got[0] {
+		t.Errorf("Agenda filters after restart = %v, want %v", got, m.(Model).presetOn[tabAgenda])
+	}
+	if got := next.presetOn[tabIssues]; !slices.Equal(got, defaultPresets()[tabIssues]) {
+		t.Errorf("unsaved Issues filters = %v, want the defaults", got)
+	}
 }
 
 func TestSourceTabs(t *testing.T) {
@@ -580,8 +618,8 @@ func TestSourceTabs(t *testing.T) {
 	}
 	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 	// Mail: one inbox row per thread, newest first, with what needs you tagged.
-	if s := screen(); !order(s, "Unread · 4", "Marta Puig", "Q1 estimate", "Marta needs your Q1", "reply · ",
-		"Legal", "NDA for Acme", "task · ", "Office", "Office closed on 24", "The office is closed") {
+	if s := screen(); !order(s, "Unread · 4", "Marta Puig", "Q1 estimate", "Marta needs your Q1", "reply by ",
+		"Legal", "NDA for Acme", "task by ", "Office", "Office closed on 24", "The office is closed") {
 		t.Errorf("Mail tab:\n%s", s)
 	}
 	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab}) // wraps to the Agenda
@@ -643,17 +681,17 @@ func TestLogo(t *testing.T) {
 		t.Error("the logo must not float over the help popup")
 	}
 
-	// No pictures (or half-blocks only): text wordmark and a free row.
+	// No pictures (or half-blocks only): the text wordmark starts the tab row.
 	for _, proto := range []tea.ImageProtocol{tea.ImageProtocolAuto, tea.ImageProtocolHalfBlocks} {
 		m := newModel(40, proto)
-		if l := lines(m); !strings.HasPrefix(l[0], " Docket•") || strings.TrimSpace(l[1]) != "" || len(m.View().Images) != 0 {
+		if l := lines(m); !strings.HasPrefix(l[0], " Docket•") || !strings.Contains(l[0], "Agenda") || len(m.View().Images) != 0 {
 			t.Errorf("protocol %d:\n%s", proto, strings.Join(l[:3], "\n"))
 		}
 	}
 
-	// Short window, even in kitty: one text line, no free row.
+	// Short window, even in kitty: the text wordmark on the tab row.
 	m = newModel(bigLogoFrom-1, tea.ImageProtocolKitty)
-	if l := lines(m); !strings.HasPrefix(l[0], " Docket•") || !strings.Contains(l[1], "Agenda") || len(m.View().Images) != 0 {
+	if l := lines(m); !strings.HasPrefix(l[0], " Docket•") || !strings.Contains(l[0], "Agenda") || len(m.View().Images) != 0 {
 		t.Errorf("short:\n%s", strings.Join(l[:3], "\n"))
 	}
 	if got := len(lines(m)); got != bigLogoFrom-1 {
@@ -697,7 +735,21 @@ func TestDraftReply(t *testing.T) {
 	if s := screen(); !strings.Contains(s, "drafting 1 reply") || !strings.Contains(s, "drafting…") {
 		t.Fatalf("while drafting:\n%s", s)
 	}
-	do(pending()) // the demo draft arrives
+	// q while Claude drafts asks first: quitting would stop the run.
+	draft := pending
+	if _, cmd := m.Update(tea.KeyPressMsg{Text: "q", Code: 'q'}); cmd != nil {
+		t.Fatal("q quit while drafting")
+	}
+	m, _ = m.Update(tea.KeyPressMsg{Text: "q", Code: 'q'})
+	if !strings.Contains(screen(), "Press q again") {
+		t.Fatalf("no quit question:\n%s", screen())
+	}
+	if _, cmd := m.Update(tea.KeyPressMsg{Text: "q", Code: 'q'}); cmd == nil {
+		t.Fatal("second q did not quit")
+	} else if _, ok := cmd().(tea.QuitMsg); !ok {
+		t.Fatal("second q did not quit")
+	}
+	do(draft()) // the demo draft arrives
 	if s := screen(); !strings.Contains(s, "Draft saved for") || !strings.Contains(s, "Your draft") ||
 		!strings.Contains(s, "(say yes)") || !strings.Contains(s, "drafted") {
 		t.Fatalf("after drafting:\n%s", s)
@@ -710,7 +762,11 @@ func TestReadMailAndMarkRead(t *testing.T) {
 	defer st.Close()
 	syncDemo(t, st)
 	var m tea.Model = New(Options{Store: st, Config: config.Defaults(),
-		Sources: func(config.Config) ([]sources.Instance, error) { return sources.DemoInstances(), nil }})
+		Sources: func(config.Config) ([]sources.Instance, error) {
+			srcs := sources.DemoInstances()
+			srcs[2].OnDemand = true // like claude-mail
+			return srcs, nil
+		}})
 	do := func(msg tea.Msg) {
 		var cmd tea.Cmd
 		m, cmd = m.Update(msg)
@@ -747,10 +803,19 @@ func TestReadMailAndMarkRead(t *testing.T) {
 	if s := screen(); !strings.Contains(s, "Best") || !strings.Contains(s, "e  fold") {
 		t.Fatalf("expanded thread:\n%s", s)
 	}
+	// I marks it read; the popup stays open on the next mail, which waits
+	// for enter, since reading it takes a Claude run.
 	do(tea.KeyPressMsg{Text: "I", Code: 'I'})
 	if s := screen(); !strings.Contains(s, "Marked “Reply to Marta about the Q1 estimate” as read.") ||
-		strings.Contains(s, "Q1 estimate  ") || !strings.Contains(s, "Unread · 3") {
+		!strings.Contains(s, "From      Legal") || !strings.Contains(s, "Press enter to read the whole message.") {
 		t.Fatalf("after I:\n%s", s)
+	}
+	if e, ok := m.(Model).details[m.(Model).detailID]; ok {
+		t.Fatalf("next mail fetched without enter: %+v", e)
+	}
+	do(tea.KeyPressMsg{Code: tea.KeyEscape})
+	if s := screen(); strings.Contains(s, "Q1 estimate  ") || !strings.Contains(s, "Unread · 3") {
+		t.Fatalf("list after I:\n%s", s)
 	}
 }
 
@@ -793,5 +858,43 @@ func TestPaletteTheme(t *testing.T) {
 	p := newPalette(true, config.Theme{Accent: "#00ff00", Sources: []string{"#111111"}})
 	if p.accent != lipgloss.Color("#00ff00") || p.fg != base.fg || len(p.sources) != 1 {
 		t.Errorf("accent %v fg %v sources %d", p.accent, p.fg, len(p.sources))
+	}
+}
+
+// On an 80×24 terminal the popups fit: the detail box keeps its border and
+// its keys are in the footer; help scrolls, with the sources first.
+func TestNarrowPopups(t *testing.T) {
+	st, _ := store.Open(":memory:")
+	defer st.Close()
+	syncDemo(t, st)
+	var m tea.Model = New(Options{Store: st, Config: config.Defaults(),
+		Sources: func(config.Config) ([]sources.Instance, error) { return sources.DemoInstances(), nil }})
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	m, _ = m.Update(m.(Model).load())
+	key := func(k tea.KeyPressMsg) { m, _ = m.Update(k) }
+	screen := func() string { return ansi.Strip(m.View().Content) }
+
+	key(tea.KeyPressMsg{Text: "j", Code: 'j'})
+	key(tea.KeyPressMsg{Code: tea.KeyEnter})
+	s := screen()
+	if !strings.Contains(s, "╮") || strings.Contains(s, "…\n") || !strings.Contains(s, "esc  close") {
+		t.Fatalf("detail popup:\n%s", s)
+	}
+	for i, l := range strings.Split(s, "\n") {
+		if lipgloss.Width(l) > 80 {
+			t.Errorf("line %d is %d wide", i, lipgloss.Width(l))
+		}
+	}
+	key(tea.KeyPressMsg{Code: tea.KeyEscape})
+
+	key(tea.KeyPressMsg{Text: "?", Code: '?'})
+	if s := screen(); !strings.Contains(s, "Jira      synced") || !strings.Contains(s, "scroll ·") || strings.Contains(s, "quit") {
+		t.Fatalf("help, top:\n%s", s)
+	}
+	for range 60 {
+		key(tea.KeyPressMsg{Code: tea.KeyDown})
+	}
+	if s := screen(); !strings.Contains(s, "quit") || !strings.Contains(s, "100%") {
+		t.Fatalf("help, scrolled:\n%s", s)
 	}
 }

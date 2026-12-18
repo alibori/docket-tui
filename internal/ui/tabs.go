@@ -60,23 +60,32 @@ func (m Model) listLine(it model.Item, w int, sel bool, cells ...cell) string {
 		styled.WriteString(c.st.Render(fit(c.text, cw-1)) + " ")
 	}
 	if sel {
-		return m.st.active.Render(" ▌") + m.st.marker(it) + m.st.selected.Render(" "+plain.String())
+		return m.st.bar.Render(" ▌") + m.st.marker(it) + m.st.selected.Render(" "+plain.String())
 	}
 	return "  " + m.st.marker(it) + " " + styled.String()
 }
 
 // sectionsView lists sections; rows(it, sel) returns one or more lines.
-// Empty sections show "None." (callers drop the ones not worth showing).
+// Empty sections show "None." (callers drop the ones not worth showing),
+// quiet ones only their heading; runs of those stay together.
 func (m Model) sectionsView(secs []section, w, h int, rows func(it model.Item, sel bool) []string) string {
 	var lines []string
-	selLine, idx := 0, 0
+	selLine, idx, quietBefore := 0, 0, false
 	for _, s := range secs {
+		quiet := s.quiet && len(s.items) == 0
 		head := m.st.title
-		if s.title == "Overdue" {
+		switch {
+		case s.accent:
 			head = m.st.err
+		case quiet:
+			head = m.st.muted
 		}
-		lines = append(lines, "", " "+head.Render(s.title)+m.st.muted.Render(fmt.Sprintf(" · %d", len(s.items))))
-		if len(s.items) == 0 {
+		if !quiet || !quietBefore {
+			lines = append(lines, "")
+		}
+		quietBefore = quiet
+		lines = append(lines, " "+head.Render(s.title)+m.st.muted.Render(fmt.Sprintf(" · %d", len(s.items))))
+		if len(s.items) == 0 && !s.quiet && s.more == "" {
 			lines = append(lines, m.st.muted.Render("   "+cmp.Or(s.empty, "None.")))
 		}
 		for _, it := range s.items {
@@ -86,12 +95,30 @@ func (m Model) sectionsView(secs []section, w, h int, rows func(it model.Item, s
 			lines = append(lines, rows(it, idx == m.sel)...)
 			idx++
 		}
+		if s.more != "" {
+			lines = append(lines, m.st.muted.Render("   "+s.more))
+		}
 	}
 	if idx == 0 {
 		lines = append(m.emptyNote(), lines...)
 	}
 	return strings.Join(window(lines, selLine, h), "\n")
 }
+
+// colW is the width of a column showing text(it) for items: the longest
+// one plus a space, at most most; -1 (left out) when all are empty.
+func colW(items []model.Item, text func(model.Item) string, most int) int {
+	n := 0
+	for _, it := range items {
+		n = max(n, lipgloss.Width(text(it)))
+	}
+	if n == 0 {
+		return -1
+	}
+	return min(n+1, most)
+}
+
+func status(it model.Item) string { return it.Status }
 
 // emptyNote explains an empty list: the text filter, the presets, or no data.
 func (m Model) emptyNote() []string {
@@ -100,7 +127,7 @@ func (m Model) emptyNote() []string {
 	soft := m.st.soft.Render
 	switch {
 	case m.filter.Value() != "":
-		return say(soft("Nothing matches “"+m.filter.Value()+"”. Press "), key("esc"), soft(" to clear the filter."))
+		return say(soft("Nothing matches “"+m.filter.Value()+"”. Press "), key("esc"), soft(" to clear the search."))
 	case m.extraPresets():
 		return say(soft("Nothing passes the filters. Press "), key("f"), soft(" to change them."))
 	}
@@ -195,8 +222,9 @@ func (m Model) sourceView(w, h int) string {
 			return []string{m.listLine(it, w, sel, m.srcCell(it), m.titleCell(it), cell{priorityName(it.Priority), 9, m.st.soft}, m.dueCell(it))}
 		})
 	case tabCode:
+		sw := colW(m.selectable(), status, max(12, w/3))
 		return m.sectionsView(m.sourceSections(), w, h, func(it model.Item, sel bool) []string {
-			return []string{m.listLine(it, w, sel, m.srcCell(it), m.titleCell(it), cell{it.Status, min(30, w/4), m.st.soft},
+			return []string{m.listLine(it, w, sel, m.srcCell(it), m.titleCell(it), cell{it.Status, sw, m.st.soft},
 				cell{ago(it.UpdatedAt, m.now), 10, m.st.muted})}
 		})
 	default: // messages: one row per thread, like a mail inbox
@@ -235,24 +263,32 @@ func priorityName(p int) string {
 	return ""
 }
 
-// mailTag says why a mail needs you, with its deadline: "reply · Fri 19".
+// mailTag says why a mail needs you, with its deadline: "reply by Fri 19"
+// (the "by" keeps it apart from the arrival time next to it), or what
+// docket is doing with it.
 func (m Model) mailTag(it model.Item) cell {
 	tag := map[string]string{model.AskReply: "reply", model.AskTask: "task"}[it.Status]
 	st := m.st.src(it.Source)
-	if m.marking[it.ID] {
+	_, drafting := m.drafting[it.ID]
+	_, drafted := m.drafts[it.ID]
+	switch {
+	case m.marking[it.ID]:
 		tag = "marking read…"
-	} else if m.drafting[it.ID] {
+	case drafting:
 		tag = "drafting…"
-	} else if _, ok := m.drafts[it.ID]; ok {
+	case drafted:
 		tag = "drafted"
-	}
-	if it.Due != nil {
-		tag = strings.TrimPrefix(tag+" · "+shortDate(*it.Due, m.now), " · ")
+	case it.Due != nil:
+		by := "due "
+		if tag != "" {
+			by = tag + " by "
+		}
+		tag = by + shortDate(*it.Due, m.now)
 		if model.BucketOf(it, m.now) == model.Overdue {
 			st = m.st.err
 		}
 	}
-	return cell{tag, 15, st}
+	return cell{tag, 19, st}
 }
 
 // mailDate is Gmail's list date: the time today, else the day.
@@ -266,13 +302,12 @@ func mailDate(t, now time.Time) string {
 	return t.Format("1/2/06")
 }
 
-func (m Model) titleCell(it model.Item) cell {
-	st := m.st.text
-	if it.Inferred {
-		st = m.st.muted.Italic(true)
-	}
-	return cell{it.Title, 0, st}
-}
+// titleCell is an item's title. Items read by AI keep full weight (their
+// ✦ marker says where they come from): they are often what needs you most.
+func (m Model) titleCell(it model.Item) cell { return cell{it.Title, 0, m.st.text} }
+
+// labelCell names an item's source, in its colour (Agenda rows).
+func (m Model) labelCell(it model.Item) cell { return cell{m.label(it.Source), 9, m.st.src(it.Source)} }
 
 func (m Model) dueCell(it model.Item) cell {
 	if it.Due == nil {

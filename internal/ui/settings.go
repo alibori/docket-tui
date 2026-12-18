@@ -305,19 +305,16 @@ func (m Model) settingsView(h int) string {
 			lines = append(lines, m.settingsRow(i == f.sel, m.st.src(s.Name).Render("● ")+row))
 		}
 		lines = append(lines, m.settingsRow(f.sel == len(m.cfg.Sources), m.st.soft.Render("+ Add a source")))
-		hint := m.hint("enter", "edit") + "  " + m.hint("a", "add") + "  " + m.hint("x", "delete") + "  " + m.hint("esc", "close")
-		if f.deleting {
+		if f.deleting { // a question, so in the box, not the footer
 			s := m.cfg.Sources[f.sel]
 			t, _ := sources.TypeNamed(s.Type)
-			hint = m.st.err.Render("Delete "+cmp.Or(s.Label, t.Label)+" ("+s.Name+") and its saved token? ") + m.hint("y", "delete") + "  " + m.hint("any key", "keep")
+			lines = append(lines, "", m.st.err.Render("Delete "+cmp.Or(s.Label, t.Label)+" ("+s.Name+") and its saved token? ")+m.hint("y", "delete")+"  "+m.hint("any key", "keep"))
 		}
-		lines = append(lines, "", hint)
 	case scrTypes:
 		lines = []string{m.st.title.Render("Add a source"), m.st.muted.Render("What kind of source?"), ""}
 		for i, t := range sources.Types {
 			lines = append(lines, m.settingsRow(i == f.sel, fit(t.Label, 10)+m.st.muted.Render(fit(t.Name, 13)+t.About)))
 		}
-		lines = append(lines, "", m.hint("enter", "choose")+"  "+m.hint("esc", "back"))
 	default:
 		title := cmp.Or(f.src.Label, f.typ.Label)
 		if f.isNew {
@@ -327,7 +324,7 @@ func (m Model) settingsView(h int) string {
 		for i, in := range f.inputs {
 			label := m.st.muted
 			if i == f.focus {
-				label = m.st.active
+				label = m.st.title
 			}
 			req := " "
 			if f.fields[i].Required {
@@ -342,7 +339,6 @@ func (m Model) settingsView(h int) string {
 				lines = append(lines, m.st.err.Render(v+" is set in your environment and is used instead."))
 			}
 		}
-		lines = append(lines, "", m.hint("tab", "next field")+"  "+m.hint("ctrl+u", "clear field")+"  "+m.hint("ctrl+s", "save")+"  "+m.hint("esc", "back"))
 	}
 	switch {
 	case f.saving:
@@ -354,10 +350,23 @@ func (m Model) settingsView(h int) string {
 	return lipgloss.Place(m.w, h, lipgloss.Center, lipgloss.Center, box)
 }
 
+// settingsHints are the settings screen's keys, for the footer.
+func (m Model) settingsHints() []string {
+	switch f := m.settings; {
+	case f.screen == scrList && f.deleting:
+		return nil
+	case f.screen == scrList:
+		return []string{m.hint("esc", "close"), m.hint("enter", "edit"), m.hint("a", "add"), m.hint("x", "delete")}
+	case f.screen == scrTypes:
+		return []string{m.hint("esc", "back"), m.hint("enter", "choose")}
+	}
+	return []string{m.hint("esc", "back"), m.hint("tab", "next field"), m.hint("ctrl+u", "clear field"), m.hint("ctrl+s", "save")}
+}
+
 // settingsRow marks the selected row of a settings list.
 func (m Model) settingsRow(sel bool, text string) string {
 	if sel {
-		return m.st.active.Render("▌") + text
+		return m.st.bar.Render("▌") + text
 	}
 	return " " + text
 }

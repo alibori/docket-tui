@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -21,12 +22,14 @@ const (
 var (
 	viewTitles = []string{"Day", "Week", "Month"}
 	viewKeys   = []string{"d", "w", "m"}
-	viewUnits  = []string{"day", "week", "month"}
 )
 
-// kindLabel says what an item is, in words.
+// kindLabel says what an item is, in words; "" for issues, where the
+// source already says it.
 func kindLabel(it model.Item) string {
 	switch it.Kind {
+	case model.KindIssue:
+		return ""
 	case model.KindReview:
 		return "review requested"
 	case model.KindChange:
@@ -82,40 +85,35 @@ func (m Model) mainPane(w, h int) string {
 	case m.view == dayView:
 		body = m.dayView(w, bodyH)
 	case m.view == weekView:
-		body = indent(m.weekView(w, bodyH))
+		body = m.weekView(w, bodyH)
 	default:
 		body = indent(m.monthView(w, bodyH))
 	}
 	return m.header(w) + "\n" + body
 }
 
-// header: the wordmark on its own row; the tabs and active filters; the
-// Agenda's views and date (or what the source tab shows); a rule.
+// header: the picture logo's rows, if it shows; the tabs (after the text
+// wordmark otherwise); the Agenda's views and date, with the active filters
+// and search on the right; a rule. Keys are in the footer, not here.
 func (m Model) header(w int) string {
-
 	tabs := " "
+	if !m.pictureLogo() {
+		tabs += m.wordmark() + "   "
+	}
 	for t := range tabCount {
-		count := m.st.muted.Render(fmt.Sprintf(" %d", m.tabCount(t)))
+		count := "" // the Agenda's total would differ from what its views show
+		if t != tabAgenda {
+			count = m.st.muted.Render(fmt.Sprintf(" %d", m.tabCount(t)))
+		}
 		if t == m.tab {
 			tabs += m.st.active.Render("▌") + m.st.selected.Render(tabTitles[t]) + count + "   "
 		} else {
 			tabs += m.st.key.Render(fmt.Sprint(int(t)+1)) + " " + m.st.soft.Render(tabTitles[t]) + count + "   "
 		}
 	}
-	var right []string
-	if on := m.activePresets(); len(on) > 0 {
-		right = append(right, m.st.muted.Render("Filters: ")+m.st.text.Render(strings.Join(on, ", ")))
-	}
-	if f := m.filter.Value(); f != "" && m.mode != modeFilter {
-		right = append(right, m.st.active.Render("“"+f+"”")+" "+m.hint("esc", "clear"))
-	}
-	right = append(right, m.hint("f", "filters")+" ")
-	tabs = spread(tabs, strings.Join(right, "  "), w)
 
-	var sub string
-	switch m.tab {
-	case tabAgenda:
-		sub = " "
+	sub := " "
+	if m.tab == tabAgenda {
 		for i, t := range viewTitles {
 			if viewKind(i) == m.view {
 				sub += m.st.selected.Render(" "+t+" ") + " "
@@ -124,25 +122,36 @@ func (m Model) header(w int) string {
 			}
 		}
 		sub += "  " + m.st.title.Render(m.dateRange())
-		sub = spread(sub, m.hint("← →", "previous/next "+viewUnits[m.view])+"  "+m.hint("t", "today")+" ", w)
-	case tabIssues:
-		sub = " " + m.st.muted.Render("Your issues by status: in progress first, then highest priority.")
-	case tabCode:
-		sub = " " + m.st.muted.Render("Changes waiting for your review, and your own open ones.")
-	case tabInbox:
-		sub = " " + m.st.muted.Render("Unread messages, newest first. reply and task: it needs you.")
-		sub = spread(sub, m.hint("D", "draft a reply")+" ", w)
+	}
+	var right []string
+	if on := m.activePresets(); len(on) > 0 {
+		right = append(right, m.st.muted.Render("Filters: ")+m.st.text.Render(strings.Join(on, ", ")))
+	}
+	if f := m.filter.Value(); f != "" && m.mode != modeFilter {
+		right = append(right, m.st.muted.Render("Search: ")+m.st.text.Render("“"+f+"”"))
+	}
+	if len(right) > 0 {
+		sub = spread(sub, strings.Join(right, "   ")+" ", w)
 	}
 	rule := lipgloss.NewStyle().Foreground(m.st.t.line).Render(strings.Repeat("─", w))
-	return m.logoBlock() + "\n" + tabs + "\n" + sub + "\n" + rule
+	top := ""
+	if m.pictureLogo() {
+		top = strings.Repeat("\n", logoRows) // blank rows the picture is drawn over
+	}
+	return top + spread(tabs, "", w) + "\n" + sub + "\n" + rule
 }
 
-// spread puts right at the end of a w-wide line after left, if it fits.
+// spread puts right at the end of a w-wide line after left. If both don't
+// fit, right is cut short rather than dropped: it holds state (the active
+// filters), not decoration.
 func spread(left, right string, w int) string {
 	if gap := w - lipgloss.Width(left) - lipgloss.Width(right); gap > 1 {
 		return left + strings.Repeat(" ", gap) + right
 	}
-	return left
+	if right == "" {
+		return ansi.Truncate(left, w, "…")
+	}
+	return ansi.Truncate(left+"  "+right, w, "…")
 }
 
 // tabCount is how many items tab t shows with its filters.
@@ -183,7 +192,13 @@ func (m Model) rightPane(w int) string {
 	return strings.Join(lines, "\n")
 }
 
-func (m Model) helpView(h int) string {
+// popupPage is how many content lines a popup shows: the body minus the
+// box's border and padding.
+func (m Model) popupPage() int { return max(3, m.h-2-4) }
+
+// helpLines is the ? popup's content: the keys, then the symbols and each
+// source's state (side by side when there is room).
+func (m Model) helpLines() []string {
 	row := func(k, desc string) string {
 		return m.st.key.Render(fit(k, 7)) + " " + m.st.soft.Render(desc)
 	}
@@ -194,18 +209,24 @@ func (m Model) helpView(h int) string {
 		group("Tabs and views",
 			row("1 2 3 4", strings.Join(tabTitles[:], ", ")+" (or tab)"),
 			row("d w m", "Agenda by Day, Week or Month"),
-			row("← →", "previous / next day, week or month"),
-			row("t", "back to today")),
+			row("← →", "previous / next day or week (Month: day)"),
+			row("t", "Agenda, today")),
 		group("Items",
-			row("↑ ↓", "move (in Month: change day)"),
-			row("enter", "details (in Month: open that day)"),
+			row("↑ ↓", "move (Month: week)"),
+			row("pgup pgdn", "a page (Month: previous / next month)"),
+			row("g G", "first / last"),
+			row("enter", "details (Month: open that day)"),
 			row("o", "open in the browser"),
 			row("x", "dismiss, or mark mail done (here only)"),
 			row("D", "mail: Claude drafts a reply (never sends)"),
 			row("I", "mail: mark as read"),
 			row("u", "undo the last dismiss")),
+		group("In the details",
+			row("← →", "previous / next item"),
+			row("↑ ↓ space", "scroll"),
+			row("e", "mail: expand / fold older messages")),
 		group("Find",
-			row("/", "filter by text"),
+			row("/", "search titles, statuses, sources, mail"),
 			row("f", "this tab's filters (Needs me, …)")),
 		group("Other",
 			row("r", "refresh, except on-demand sources"),
@@ -229,14 +250,18 @@ func (m Model) helpView(h int) string {
 		group("Sources", m.sourcesBlock(36)),
 	}, "\n\n")
 
-	var body string
 	if m.w >= 104 {
-		body = lipgloss.JoinHorizontal(lipgloss.Top, lipgloss.NewStyle().MarginRight(5).Render(keysCol), infoCol)
-	} else {
-		body = keysCol + "\n\n" + infoCol
+		return strings.Split(lipgloss.JoinHorizontal(lipgloss.Top, lipgloss.NewStyle().MarginRight(5).Render(keysCol), infoCol), "\n")
 	}
-	box := m.st.box.Render(body + "\n\n" + m.hint("esc", "close"))
-	return lipgloss.Place(m.w, h, lipgloss.Center, lipgloss.Center, box)
+	// One column: the sources first, since "? see why" leads here.
+	return strings.Split(infoCol+"\n\n"+keysCol, "\n")
+}
+
+func (m Model) helpView(h int) string {
+	lines := m.helpLines()
+	top := min(m.scroll, max(0, len(lines)-m.popupPage()))
+	shown := lines[top:min(len(lines), top+m.popupPage())]
+	return lipgloss.Place(m.w, h, lipgloss.Center, lipgloss.Center, m.st.box.Render(strings.Join(shown, "\n")))
 }
 
 // sourcesBlock lists every source with its last sync and full error.
@@ -249,10 +274,9 @@ func (m Model) sourcesBlock(w int) string {
 		name := in.Name
 		s := m.syncs[name]
 		state := "synced " + ago(s.Last, m.now)
-		switch {
-		case m.running[name]:
-			state = "syncing…"
-		case s.Err != "":
+		if start, ok := m.running[name]; ok {
+			state = "syncing… " + elapsed(start, m.now)
+		} else if s.Err != "" {
 			state = "failed"
 		}
 		line := m.st.src(name).Render(fit(in.Label, 10)) + m.st.soft.Render(state)
@@ -272,6 +296,15 @@ func (m Model) sourcesBlock(w int) string {
 	return strings.Join(lines, "\n")
 }
 
+// elapsed is how long something has been running, for the slow runs
+// (Claude takes up to minutes): "14s".
+func elapsed(start, now time.Time) string {
+	return fmt.Sprintf("%ds", max(0, int(now.Sub(start).Seconds())))
+}
+
+// statusBar: the position, then only what needs a look: one "synced" age
+// for the sources r refreshes, on-demand sources by name, and anything
+// running or failed. Each source's full state is in ?.
 func (m Model) statusBar() string {
 	var pos string
 	switch n := len(m.selectable()); {
@@ -282,30 +315,44 @@ func (m Model) statusBar() string {
 	default:
 		pos = "no items"
 	}
-	parts := []string{}
+	var parts []string
+	var oldest time.Time // the stalest sync of the sources r refreshes
 	failed := false
 	for _, in := range m.srcs {
-		name := in.Name
-		s := m.syncs[name]
+		s, label := m.syncs[in.Name], m.label(in.Name)
+		start, running := m.running[in.Name]
 		switch {
-		case m.running[name]:
-			parts = append(parts, m.st.soft.Render(name+" syncing…"))
+		case running:
+			parts = append(parts, m.st.soft.Render(label+" syncing… "+elapsed(start, m.now)))
 		case s.Err != "":
 			failed = true
-			parts = append(parts, m.st.err.Render(name+" failed"))
-		default:
-			parts = append(parts, m.st.muted.Render(name+" "+ago(s.Last, m.now)))
+			parts = append(parts, m.st.err.Render(label+" failed"))
+		case in.OnDemand && s.Last.IsZero():
+			parts = append(parts, m.st.muted.Render(label+" not checked yet (R)"))
+		case in.OnDemand:
+			parts = append(parts, m.st.muted.Render(label+" checked "+ago(s.Last, m.now)))
+		case !s.Last.IsZero() && (oldest.IsZero() || s.Last.Before(oldest)):
+			oldest = s.Last
 		}
+	}
+	if !oldest.IsZero() {
+		parts = append([]string{m.st.muted.Render("synced " + ago(oldest, m.now))}, parts...)
+	}
+	if n := len(m.marking); n > 0 {
+		parts = append(parts, m.st.soft.Render(fmt.Sprintf("marking %d read…", n)))
+	}
+	if n := len(m.drafting); n > 0 {
+		var first time.Time
+		for _, t := range m.drafting {
+			if first.IsZero() || t.Before(first) {
+				first = t
+			}
+		}
+		parts = append(parts, m.st.soft.Render(fmt.Sprintf("drafting %d %s… %s", n, map[bool]string{true: "reply", false: "replies"}[n == 1], elapsed(first, m.now))))
 	}
 	line := " " + m.st.text.Render(pos)
 	if len(parts) > 0 {
-		line += m.st.muted.Render("   synced: ") + strings.Join(parts, m.st.muted.Render(" · "))
-	}
-	if n := len(m.marking); n > 0 {
-		line += m.st.muted.Render(" · ") + m.st.soft.Render(fmt.Sprintf("marking %d read…", n))
-	}
-	if n := len(m.drafting); n > 0 {
-		line += m.st.muted.Render(" · ") + m.st.soft.Render(fmt.Sprintf("drafting %d %s…", n, map[bool]string{true: "reply", false: "replies"}[n == 1]))
+		line += "   " + strings.Join(parts, m.st.muted.Render(" · "))
 	}
 	if failed {
 		line += "  " + m.hint("?", "see why")
@@ -313,12 +360,15 @@ func (m Model) statusBar() string {
 	return ansi.Truncate(line, m.w, "…")
 }
 
+// footer holds the keys of whatever has them now: the reply or search
+// prompt, a popup, or the list. It is the only place keys are listed
+// (besides ?), and a message replaces it until the next key.
 func (m Model) footer() string {
 	switch {
 	case m.replying != nil:
 		return " " + m.st.title.Render("Reply instructions for Claude ") + m.reply.View() + "  " + m.hint("enter", "save draft") + "  " + m.hint("esc", "cancel")
 	case m.mode == modeFilter:
-		return " " + m.st.title.Render("Filter ") + m.filter.View() + "  " + m.hint("enter", "apply") + "  " + m.hint("esc", "clear")
+		return " " + m.st.title.Render("Search ") + m.filter.View() + "  " + m.hint("enter", "keep") + "  " + m.hint("esc", "clear")
 	case m.flash != "":
 		st := m.st.soft
 		if m.flashErr {
@@ -326,16 +376,55 @@ func (m Model) footer() string {
 		}
 		return ansi.Truncate(" "+st.Render(m.flash), m.w, "…")
 	}
-	done, mail := "dismiss", false
-	if it, ok := m.selected(); ok && it.Kind == model.KindMessage {
-		done, mail = "done", true
+	var hints []string
+	switch m.mode {
+	case modeHelp:
+		hints = []string{m.hint("esc", "close")}
+		if n := len(m.helpLines()); n > m.popupPage() {
+			hints = append(hints, m.scrollHint(n))
+		}
+	case modePicker:
+		hints = []string{m.hint("esc", "close"), m.hint("↑ ↓", "move"), m.hint("space", "turn on/off")}
+	case modeSettings:
+		hints = m.settingsHints()
+	case modeDetail:
+		hints = m.detailHints()
+	default:
+		hints = m.mainHints()
 	}
-	hints := []string{m.hint("?", "help"), m.hint("enter", "details"), m.hint("o", "browser"), m.hint("x", done)}
-	if mail {
-		hints = append(hints, m.hint("D", "draft reply"), m.hint("I", "mark read"))
-	}
-	hints = append(hints, m.hint("/ f", "filter"), m.hint("r", "refresh"), m.hint("s", "settings"))
 	return ansi.Truncate(" "+strings.Join(hints, "  "), m.w, "…")
+}
+
+// mainHints are the list's keys, most used first (the end is cut on narrow
+// terminals; ? lists them all).
+func (m Model) mainHints() []string {
+	hints := []string{m.hint("?", "help")}
+	if m.inMonth() {
+		hints = append(hints, m.hint("enter", "open day"), m.hint("← → ↑ ↓", "move"), m.hint("pgup pgdn", "month"))
+	} else {
+		done := "dismiss"
+		it, ok := m.selected()
+		if ok && it.Kind == model.KindMessage {
+			done = "done"
+		}
+		hints = append(hints, m.hint("enter", "details"), m.hint("o", "browser"), m.hint("x", done))
+		if ok && it.Kind == model.KindMessage {
+			hints = append(hints, m.hint("D", "draft reply"), m.hint("I", "mark read"))
+		}
+		if m.tab == tabAgenda {
+			hints = append(hints, m.hint("← →", strings.ToLower(viewTitles[m.view])))
+		}
+	}
+	if m.filter.Value() != "" {
+		hints = append(hints, m.hint("esc", "clear search"))
+	}
+	return append(hints, m.hint("/", "search"), m.hint("f", "filters"), m.hint("r", "refresh"), m.hint("s", "settings"))
+}
+
+// scrollHint says how far a popup of n lines is scrolled.
+func (m Model) scrollHint(n int) string {
+	top := min(m.scroll, max(0, n-m.popupPage()))
+	return m.hint("↑ ↓", fmt.Sprintf("scroll · %d%%", 100*min(n, top+m.popupPage())/n))
 }
 
 // hint is a key chip followed by what it does.

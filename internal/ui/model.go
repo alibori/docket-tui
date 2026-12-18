@@ -71,7 +71,9 @@ type Model struct {
 	settings *settingsForm          // the form while mode is modeSettings, else nil
 	undo     []model.Item           // dismissed this session, newest last
 	details  map[string]detailEntry // full views fetched on open, by item id; cleared on refresh
-	scroll   int                    // first line shown in the detail popup
+	scroll   int                    // first line shown in the detail or help popup
+	detailID string                 // the item the detail popup shows
+	quitAsk  bool                   // q was pressed while Claude was busy: the next q quits
 	tickGen  int                    // current refresh timers; ticks from older ones are ignored
 	tab      tabKind                // Agenda or a source
 	presetOn [tabCount][]bool       // which presets (filters.go) are on, per tab
@@ -81,7 +83,7 @@ type Model struct {
 	st       styles
 	items    []model.Item
 	syncs    map[string]store.SyncState
-	running  map[string]bool
+	running  map[string]time.Time // sources syncing now, since when
 
 	view   viewKind
 	cursor time.Time // focused day; also anchors week and month
@@ -95,7 +97,7 @@ type Model struct {
 	// esc goes back to that.
 	replying *model.Item
 	reply    textinput.Model          // those instructions
-	drafting map[string]bool          // item ids Claude is drafting a reply for
+	drafting map[string]time.Time     // item ids Claude is drafting a reply for, since when
 	drafts   map[string]sources.Draft // replies drafted this session, by item id
 	marking  map[string]bool          // item ids being marked read in the mail service
 	expanded bool                     // mail popup: show every message in full
@@ -142,6 +144,7 @@ type (
 
 type detailEntry struct {
 	loading bool
+	started time.Time // when loading began
 	d       sources.Details
 	err     error
 }
@@ -155,7 +158,7 @@ func New(opts Options) Model {
 	}
 	ti := textinput.New()
 	ti.Prompt = ""
-	ti.Placeholder = "type part of a title or status"
+	ti.Placeholder = "part of a title, status, source or mail"
 	ri := textinput.New()
 	ri.Prompt = ""
 	ri.Placeholder = "optional, e.g. accept and propose Tuesday 10:00"
@@ -176,15 +179,15 @@ func New(opts Options) Model {
 		srcs:     srcs,
 		st:       newStyles(true, opts.Theme, names(srcs)),
 		syncs:    map[string]store.SyncState{},
-		running:  map[string]bool{},
+		running:  map[string]time.Time{},
 		details:  map[string]detailEntry{},
-		presetOn: defaultPresets(),
+		presetOn: loadPresets(opts.Store),
 		dark:     true,
 		cursor:   model.StartOfDay(now),
 		now:      now,
 		filter:   ti,
 		reply:    ri,
-		drafting: map[string]bool{},
+		drafting: map[string]time.Time{},
 		drafts:   map[string]sources.Draft{},
 		marking:  map[string]bool{},
 		flash:    opts.Notice,
@@ -212,8 +215,10 @@ func (m Model) load() tea.Msg {
 	return loadedMsg{items, syncs, err}
 }
 
+// clock ticks every second: dates roll over, and the slow runs (Claude's,
+// up to minutes) show how long they have been going.
 func clock() tea.Cmd {
-	return tea.Tick(time.Minute, func(t time.Time) tea.Msg { return clockMsg(t) })
+	return tea.Tick(time.Second, func(t time.Time) tea.Msg { return clockMsg(t) })
 }
 
 // ticks starts one timer per source that refreshes on its own interval.
@@ -285,10 +290,10 @@ func (m *Model) refresh(all bool) tea.Cmd {
 
 // refreshOne syncs one source in the background, unless it is running.
 func (m *Model) refreshOne(in sources.Instance) tea.Cmd {
-	if m.running[in.Name] {
+	if _, ok := m.running[in.Name]; ok {
 		return nil
 	}
-	m.running[in.Name] = true
+	m.running[in.Name] = time.Now()
 	st := m.opts.Store
 	return m.job(func(ctx context.Context) tea.Msg { return syncDoneMsg(refresh.Run(ctx, st, in)) })
 }
@@ -312,9 +317,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.items, m.syncs, m.now = msg.items, msg.syncs, time.Now()
 		m.clampSel()
+		if m.mode == modeDetail { // an item left (x, I): the popup moves on to the next
+			return m, m.showDetail(false)
+		}
 		return m, nil
 	case syncDoneMsg:
-		m.running[msg.Source] = false
+		delete(m.running, msg.Source)
 		return m, m.load
 	case refreshMsg:
 		return m, m.refresh(msg.all)
@@ -339,9 +347,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			slog.Warn("mark read", "id", msg.it.ID, "err", msg.err)
 			m.flash, m.flashErr = "Couldn't mark “"+msg.it.Title+"” as read: "+msg.err.Error(), true
 			return m, nil
-		}
-		if it, ok := m.selected(); ok && it.ID == msg.it.ID && m.mode == modeDetail {
-			m.mode = modeMain
 		}
 		m.flash, m.flashErr = "Marked “"+msg.it.Title+"” as read.", false
 		return m, m.load
@@ -409,6 +414,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	m.flash = ""
+	armed := m.quitAsk
+	m.quitAsk = false
 	if msg.String() == "ctrl+c" {
 		return m, tea.Quit
 	}
@@ -441,8 +448,10 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		case msg.String() == "space", key.Matches(msg, keys.Open):
 			m.presetOn[m.tab][m.pickSel] = !m.presetOn[m.tab][m.pickSel]
 			m.sel = 0
+			m.clampSel()
+			return m, m.savePresets()
 		case key.Matches(msg, keys.Quit):
-			return m, tea.Quit
+			return m.quit(armed)
 		}
 		m.clampSel()
 		return m, nil
@@ -466,25 +475,37 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case modeHelp:
 		switch {
 		case key.Matches(msg, keys.Quit):
-			return m, tea.Quit
+			return m.quit(armed)
 		case key.Matches(msg, keys.Help, keys.Close):
 			m.mode = modeMain
+		case key.Matches(msg, keys.Down):
+			m.scroll = min(m.scroll+1, max(0, len(m.helpLines())-m.popupPage()))
+		case key.Matches(msg, keys.Up):
+			m.scroll = max(m.scroll-1, 0)
 		}
 		return m, nil
 	case modeDetail:
 		switch {
 		case key.Matches(msg, keys.Quit):
-			return m, tea.Quit
-		case key.Matches(msg, keys.Close, keys.Open):
+			return m.quit(armed)
+		case key.Matches(msg, keys.Close):
 			m.mode = modeMain
+		case key.Matches(msg, keys.Open): // the full view, if it waits for enter
+			if it, ok := m.selected(); ok {
+				return m, m.loadDetails(it)
+			}
+		case key.Matches(msg, keys.Prev, keys.Next):
+			m.sel += map[bool]int{true: -1, false: 1}[key.Matches(msg, keys.Prev)]
+			m.clampSel()
+			return m, m.showDetail(false)
 		case key.Matches(msg, keys.Down):
 			m.scroll = min(m.scroll+1, m.maxScroll())
 		case key.Matches(msg, keys.Up):
 			m.scroll = max(m.scroll-1, 0)
-		case msg.String() == "space" || msg.String() == "pgdown":
-			m.scroll = min(m.scroll+m.detailPage(), m.maxScroll())
-		case msg.String() == "pgup":
-			m.scroll = max(m.scroll-m.detailPage(), 0)
+		case msg.String() == "space" || key.Matches(msg, keys.PageDown):
+			m.scroll = min(m.scroll+m.popupPage(), m.maxScroll())
+		case key.Matches(msg, keys.PageUp):
+			m.scroll = max(m.scroll-m.popupPage(), 0)
 		case key.Matches(msg, keys.Browser):
 			return m, m.openSelected()
 		case key.Matches(msg, keys.Dismiss):
@@ -502,9 +523,9 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// modeMain
 	switch {
 	case key.Matches(msg, keys.Quit):
-		return m, tea.Quit
+		return m.quit(armed)
 	case key.Matches(msg, keys.Help):
-		m.mode = modeHelp
+		m.mode, m.scroll = modeHelp, 0
 	case key.Matches(msg, keys.Settings):
 		m.mode, m.settings = modeSettings, newSettings()
 		return m, nil
@@ -519,17 +540,24 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case key.Matches(msg, keys.Next):
 		m.shift(1)
 	case key.Matches(msg, keys.Today):
-		m.cursor, m.sel = model.StartOfDay(m.now), 0
+		m.tab, m.cursor, m.sel = tabAgenda, model.StartOfDay(m.now), 0
 	case key.Matches(msg, keys.Up):
 		m.move(-1)
 	case key.Matches(msg, keys.Down):
 		m.move(1)
+	case key.Matches(msg, keys.PageUp):
+		m.page(-1)
+	case key.Matches(msg, keys.PageDown):
+		m.page(1)
+	case key.Matches(msg, keys.Top):
+		m.sel = 0
+	case key.Matches(msg, keys.Bottom):
+		m.sel = len(m.selectable()) - 1
 	case key.Matches(msg, keys.Open):
 		if m.inMonth() {
 			m.setView(dayView)
-		} else if it, ok := m.selected(); ok {
-			m.mode, m.scroll, m.expanded = modeDetail, 0, false
-			return m, m.loadDetails(it)
+		} else {
+			return m, m.showDetail(true)
 		}
 	case key.Matches(msg, keys.Close):
 		m.filter.SetValue("")
@@ -566,6 +594,37 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// quit quits, unless Claude is drafting a reply or marking mail read: that
+// run would be stopped, so the first q asks for a second one.
+func (m Model) quit(armed bool) (tea.Model, tea.Cmd) {
+	if armed || len(m.drafting)+len(m.marking) == 0 {
+		return m, tea.Quit
+	}
+	m.quitAsk = true
+	m.flash, m.flashErr = "Claude is still working on your mail. Press q again to stop it and quit.", true
+	return m, nil
+}
+
+// showDetail points the detail popup at the selected item, from the top
+// and folded, and loads its full view. A full view that takes an
+// on-demand run (Claude reading a mail) only loads when fetch is true (the
+// user pressed enter), not when the popup moves on to the next item.
+func (m *Model) showDetail(fetch bool) tea.Cmd {
+	it, ok := m.selected()
+	if !ok {
+		m.mode = modeMain
+		return nil
+	}
+	if m.mode == modeDetail && it.ID == m.detailID {
+		return nil
+	}
+	m.mode, m.detailID, m.scroll, m.expanded = modeDetail, it.ID, 0, false
+	if in, _ := m.inst(it.Source); in.OnDemand && !fetch {
+		return nil
+	}
+	return m.loadDetails(it)
+}
+
 // setView switches the Agenda view; d, w and m always lead to the Agenda.
 func (m *Model) setView(v viewKind) { m.tab, m.view, m.sel = tabAgenda, v, 0 }
 
@@ -574,7 +633,8 @@ func (m *Model) setTab(t tabKind) { m.tab, m.sel = t, 0 }
 // inMonth reports whether the Agenda's month grid is showing.
 func (m Model) inMonth() bool { return m.tab == tabAgenda && m.view == monthView }
 
-// shift moves one period back (-1) or forward (+1) in the Agenda.
+// shift moves one period back (-1) or forward (+1) in the Agenda; in the
+// month grid, one day (the month follows the focused day).
 func (m *Model) shift(n int) {
 	if m.tab != tabAgenda {
 		return
@@ -585,28 +645,39 @@ func (m *Model) shift(n int) {
 	case weekView:
 		m.cursor = m.cursor.AddDate(0, 0, 7*n)
 	case monthView:
-		m.cursor = model.AddMonths(m.cursor, n)
+		m.cursor = m.cursor.AddDate(0, 0, n)
 	}
 	m.sel = 0
 }
 
-// move changes the selection; in the month view it moves the focused day.
+// move changes the selection; in the month grid it moves the focused day
+// by a week.
 func (m *Model) move(n int) {
 	if m.inMonth() {
-		m.cursor = m.cursor.AddDate(0, 0, n)
+		m.cursor = m.cursor.AddDate(0, 0, 7*n)
 		return
 	}
 	m.sel += n
+}
+
+// page moves the selection by a screenful; in the month grid, by a month.
+func (m *Model) page(n int) {
+	if m.inMonth() {
+		m.cursor = model.AddMonths(m.cursor, n)
+		return
+	}
+	m.sel += n * max(1, m.h-2-m.headerH()-2) // the list's rows, about
 }
 
 func (m *Model) clampSel() {
 	m.sel = max(0, min(m.sel, len(m.selectable())-1))
 }
 
-// matches reports whether it passes the text filter.
+// matches reports whether it passes the text search.
 func (m Model) matches(it model.Item) bool {
 	q := strings.ToLower(strings.TrimSpace(m.filter.Value()))
-	return q == "" || strings.Contains(strings.ToLower(it.Title+" "+it.Status), q)
+	// Detail holds a mail's sender and summary.
+	return q == "" || strings.Contains(strings.ToLower(it.Title+" "+it.Status+" "+m.label(it.Source)+" "+it.Detail), q)
 }
 
 // visible are the current tab's items that pass its filters.
@@ -633,8 +704,8 @@ func (m Model) selectable() []model.Item {
 			out = append(out, s.items...)
 		}
 	case m.view == weekView:
-		for _, col := range m.weekColumns() {
-			out = append(out, col...)
+		for _, s := range m.weekSections() {
+			out = append(out, s.items...)
 		}
 	}
 	return out
@@ -693,7 +764,7 @@ func (m *Model) loadDetails(it model.Item) tea.Cmd {
 	if in.OnDemand {
 		wait = 4 * time.Minute // e.g. a Claude run, which stops itself at 3
 	}
-	m.details[it.ID] = detailEntry{loading: true}
+	m.details[it.ID] = detailEntry{loading: true, started: time.Now()}
 	return m.job(func(ctx context.Context) tea.Msg {
 		ctx, cancel := context.WithTimeout(ctx, wait)
 		defer cancel()
@@ -747,6 +818,7 @@ func (m *Model) markRead() tea.Cmd {
 func (m *Model) startReply() tea.Cmd {
 	it, ok := m.selected()
 	_, can := m.sourceOf(it).(sources.Drafter)
+	_, busy := m.drafting[it.ID]
 	switch {
 	case !ok:
 		return nil
@@ -756,7 +828,7 @@ func (m *Model) startReply() tea.Cmd {
 		m.flash, m.flashErr = m.label(it.Source)+" can't draft replies.", false
 	case it.Ref == "":
 		m.flash, m.flashErr = "This message has no thread to reply in. Press R to check again, then retry.", true
-	case m.drafting[it.ID]:
+	case busy:
 		m.flash, m.flashErr = "A reply to this message is already being drafted.", false
 	default:
 		m.replying = &it
@@ -772,7 +844,7 @@ func (m *Model) sendDraft() tea.Cmd {
 	d, _ := m.sourceOf(it).(sources.Drafter) // startReply checked it
 	m.replying = nil
 	m.reply.Blur()
-	m.drafting[it.ID] = true
+	m.drafting[it.ID] = time.Now()
 	m.flash, m.flashErr = "Claude is drafting a reply to “"+it.Title+"”…", false
 	return m.job(func(ctx context.Context) tea.Msg {
 		draft, err := d.Draft(ctx, it.Ref, instr)
@@ -786,10 +858,7 @@ func (m *Model) dismiss() tea.Cmd {
 	if !ok {
 		return nil
 	}
-	m.undo = append(m.undo, it)
-	if m.mode == modeDetail {
-		m.mode = modeMain
-	}
+	m.undo = append(m.undo, it) // the detail popup stays open and moves on (loadedMsg)
 	st := m.opts.Store
 	return func() tea.Msg {
 		if err := st.Dismiss(it.ID, time.Now()); err != nil {

@@ -20,17 +20,12 @@ func (m Model) monthView(w, h int) string {
 	}
 	cellH := max(2, min(4, (h-2)/weeks))
 
-	// Count visible items per day and source.
-	counts := map[string]map[string]int{}
+	byDay := map[string][]model.Item{}
 	for _, it := range m.visible() {
-		if it.Due == nil {
-			continue
+		if it.Due != nil {
+			k := it.Due.In(m.cursor.Location()).Format("2006-01-02")
+			byDay[k] = append(byDay[k], it)
 		}
-		k := it.Due.In(m.cursor.Location()).Format("2006-01-02")
-		if counts[k] == nil {
-			counts[k] = map[string]int{}
-		}
-		counts[k][it.Source]++
 	}
 
 	cell := lipgloss.NewStyle().Width(colW).Height(cellH).MarginRight(gap)
@@ -47,7 +42,7 @@ func (m Model) monthView(w, h int) string {
 			num := fmt.Sprintf("%2d", day.Day())
 			switch {
 			case model.SameDay(day, m.cursor):
-				num = m.st.active.Render("▌") + m.st.selected.Render(fit(num, colW-1))
+				num = m.st.bar.Render("▌") + m.st.selected.Render(fit(num, colW-1))
 			case model.SameDay(day, m.now):
 				num = m.st.today.Render(" " + num)
 			case day.Month() != first.Month():
@@ -55,15 +50,34 @@ func (m Model) monthView(w, h int) string {
 			default:
 				num = m.st.text.Render(" " + num)
 			}
-			var badges []string
-			for _, in := range m.srcs {
-				if n := counts[day.Format("2006-01-02")][in.Name]; n > 0 {
-					badges = append(badges, m.st.src(in.Name).Render(fmt.Sprintf("●%d", n)))
-				}
-			}
-			cells = append(cells, cell.Render(num+"\n "+strings.Join(badges, " ")))
+			lines := append([]string{num}, m.dayCell(byDay[day.Format("2006-01-02")], colW, cellH-1)...)
+			cells = append(cells, cell.Render(strings.Join(lines, "\n")))
 		}
 		rows = append(rows, lipgloss.JoinHorizontal(lipgloss.Top, cells...))
 	}
 	return strings.Join(rows, "\n")
+}
+
+// dayCell is what a month cell shows under the day's number, in rows
+// lines of w cells: the titles due that day, most important first, or as
+// many as fit and how many more.
+func (m Model) dayCell(items []model.Item, w, rows int) []string {
+	sortItems(items)
+	line := func(it model.Item) string { return m.st.marker(it) + m.st.soft.Render(fit(it.Title, w-1)) }
+	switch n := len(items); {
+	case n <= rows:
+		var out []string
+		for _, it := range items {
+			out = append(out, line(it))
+		}
+		return out
+	case rows == 1:
+		return []string{m.st.muted.Render(fmt.Sprintf(" %d due", n))}
+	default:
+		var out []string
+		for _, it := range items[:rows-1] {
+			out = append(out, line(it))
+		}
+		return append(out, m.st.muted.Render(fmt.Sprintf(" +%d more", n-rows+1)))
+	}
 }

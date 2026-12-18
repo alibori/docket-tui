@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -8,20 +9,25 @@ import (
 )
 
 type section struct {
-	title string
-	items []model.Item
-	empty string // shown when items is empty; default "None."
+	title  string
+	items  []model.Item
+	empty  string // shown when items is empty; default "None."
+	accent bool   // heading in red: overdue, today
+	quiet  bool   // when empty, only the heading (a day of the week)
+	more   string // a muted line after the items: what was left out, and where it is
 }
 
 // daySections groups the focused day's items. Overdue and "No due date"
-// only appear when the focused day is today.
+// only appear when the focused day is today; of the undated items only
+// those that need you or are under way, so hundreds of backlog issues
+// don't bury the day. The rest are counted, with the tab they are in.
 func (m Model) daySections() []section {
 	vis := m.visible()
-	isToday := model.SameDay(m.cursor, m.now)
-	if !isToday {
-		return []section{{title: "Due this day", items: m.dueOn(vis, m.cursor)}}
+	if !model.SameDay(m.cursor, m.now) {
+		return []section{{title: "Due this day", items: m.dueOn(vis, m.cursor), empty: "Nothing due."}}
 	}
-	var overdue, today, unscheduled []model.Item
+	var overdue, today, undated []model.Item
+	left := map[tabKind]int{}
 	for _, it := range vis {
 		switch model.BucketOf(it, m.now) {
 		case model.Overdue:
@@ -29,13 +35,47 @@ func (m Model) daySections() []section {
 		case model.Today:
 			today = append(today, it)
 		case model.Unscheduled:
-			unscheduled = append(unscheduled, it)
+			if needsMe(m, it) || inProgress(m, it) {
+				undated = append(undated, it)
+			} else {
+				left[tabOf(it)]++
+			}
 		}
 	}
 	sortItems(overdue)
 	sortItems(today)
-	sortItems(unscheduled)
-	return []section{{title: "Overdue", items: overdue}, {title: "Due today", items: today}, {title: "No due date", items: unscheduled}}
+	sortItems(undated)
+	return []section{
+		{title: "Overdue", items: overdue, accent: true},
+		{title: "Due today", items: today, empty: "Nothing due."},
+		{title: "No due date", items: undated, more: leftOut(left)},
+	}
+}
+
+// tabOf is the source tab an item is listed in.
+func tabOf(it model.Item) tabKind {
+	for t := tabIssues; t < tabCount; t++ {
+		if inTab(t, it) {
+			return t
+		}
+	}
+	return tabAgenda
+}
+
+// leftOut says how many undated items the day left out and in which tabs:
+// "12 more without a due date: Issues (press 2)".
+func leftOut(n map[tabKind]int) string {
+	total, where := 0, []string{}
+	for t := tabIssues; t < tabCount; t++ {
+		if n[t] > 0 {
+			total += n[t]
+			where = append(where, fmt.Sprintf("%s (press %d)", tabTitles[t], t+1))
+		}
+	}
+	if total == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%d more without a due date: %s", total, strings.Join(where, ", "))
 }
 
 func (m Model) dayView(w, h int) string {
@@ -49,15 +89,13 @@ func (m Model) dayView(w, h int) string {
 	}
 	var secs []section
 	for _, s := range m.daySections() {
-		if len(s.items) > 0 || s.title == "Due today" || s.title == "Due this day" { // hide empty Overdue / No due date
-			s.empty = "Nothing due."
+		if len(s.items) > 0 || s.empty != "" || s.more != "" { // hide empty Overdue / No due date
 			secs = append(secs, s)
 		}
 	}
+	sw := colW(m.selectable(), status, max(12, w/4))
 	return m.sectionsView(secs, w, h, func(it model.Item, sel bool) []string {
-		return []string{m.listLine(it, w, sel,
-			cell{m.label(it.Source), 9, m.st.src(it.Source)},
-			m.titleCell(it), cell{it.Status, min(23, w/5), m.st.soft}, m.dueCell(it))}
+		return []string{m.listLine(it, w, sel, m.labelCell(it), m.titleCell(it), cell{it.Status, sw, m.st.soft}, m.dueCell(it))}
 	})
 }
 

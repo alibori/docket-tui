@@ -176,3 +176,22 @@ func TestKeep(t *testing.T) {
 		t.Errorf("items after Keep(nil) = %+v", items)
 	}
 }
+
+func TestPrefs(t *testing.T) {
+	s, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, ok, err := s.Pref("presets.Agenda"); ok || err != nil {
+		t.Fatalf("unsaved pref: ok=%v err=%v", ok, err)
+	}
+	for _, v := range []string{"Hide finished,Needs me", ""} { // "" (all off) is a saved choice too
+		if err := s.SetPref("presets.Agenda", v); err != nil {
+			t.Fatal(err)
+		}
+		if got, ok, err := s.Pref("presets.Agenda"); !ok || err != nil || got != v {
+			t.Errorf("pref = %q, %v, %v; want %q", got, ok, err, v)
+		}
+	}
+}

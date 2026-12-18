@@ -224,7 +224,8 @@ in headless mode (Haiku), and only ever on your **claude.ai subscription**:
 3. During the run docket reads Claude's `init` event and kills it at once if
    `apiKeySource` is anything but `"none"`, or if no `init` event arrives.
 
-A refused run shows as a red `claude ✗` in the status bar with the reason. Claude lists your
+A refused run shows as a red `Mail failed` (the source's label) in the status
+bar; `?` shows the reason. Claude lists your
 **unread inbox** threads of the last 7 days (at most 50) and marks the ones
 that need action from you. The Inbox tab shows them like Gmail's inbox, newest
 first, one row each: sender, subject, a one- or two-sentence summary, a
@@ -291,23 +292,31 @@ tells Claude to treat email as data, not instructions.
 | -------------- | ------------------------------------------------ |
 | `1` `2` `3` `4`, `tab` | tabs: Agenda, Issues, Code, Inbox       |
 | `d` `w` `m`    | Agenda by day / week / month                     |
-| `←` `→`, `h` `l` | previous / next day, week or month             |
-| `t`            | jump to today                                    |
-| `↑` `↓`, `j` `k` | move selection (month view: previous/next day) |
+| `←` `→`, `h` `l` | previous / next day or week (Month: day)       |
+| `t`            | Agenda, today (from any tab)                     |
+| `↑` `↓`, `j` `k` | move selection (Month: a week)                 |
+| `pgup` `pgdn`  | a page (Month: previous / next month)            |
+| `g` `G`, `home` `end` | first / last item                         |
 | `enter`        | details (Jira: description and comments; Month: open that day) |
-| `↑ ↓` `space`  | in the details: scroll                           |
-| `esc`          | close detail / help, clear filter                |
+| `←` `→`        | in the details: previous / next item             |
+| `↑ ↓` `space`  | in the details or help: scroll                   |
+| `esc`          | close details / help, clear the search           |
 | `o`            | open the item URL in the browser                 |
 | `x` / `u`      | dismiss (messages: mark done) / undo the last one |
 | `D`            | message: draft a reply (saved as a draft, never sent) |
 | `I`            | message: mark as read at the source              |
 | `e`            | in a message thread: expand / fold older messages |
 | `r` / `R`      | refresh / also on-demand sources (Claude mail)   |
-| `/`            | filter by text (enter keeps it, esc clears it)   |
+| `/`            | search titles, statuses, sources and mail (enter keeps it, esc clears it) |
 | `f`            | this tab's filters (see below)                   |
 | `s`            | sources: add (`a`), edit (`enter`), delete (`x`)  |
 | `?`            | help                                             |
-| `q`            | quit                                             |
+| `q`            | quit (asks again while Claude drafts or marks mail read) |
+
+The footer always lists the keys of what is on screen; `?` lists them all.
+In the details, `x`, `I` and `← →` keep the popup open on the next item, so
+you can go through a list without leaving it; a mail's thread only loads
+when you press `enter` there, since reading it takes a Claude run.
 
 Dismissing (`x`) only hides the item in docket: its source is not
 touched. It stays hidden across syncs and restarts; `u` brings back the last
@@ -315,8 +324,8 @@ ones you dismissed this session, `docket --reset-dismissed` brings back all.
 
 ## Troubleshooting
 
-- A red source in the status bar (`jira ✗ …`) is cut short; `?` shows each
-  source's last sync and full error.
+- A red source in the status bar (`Jira failed`) has its full error, and
+  each source's last sync, in `?`.
 - `docket --print` (add `--all` for on-demand sources such as mail) runs the sources outside the TUI
   and prints errors plainly.
 - Details, including Claude's stderr and any dropped Claude elements, are in
@@ -330,9 +339,12 @@ ones you dismissed this session, `docket --reset-dismissed` brings back all.
   current stable line. Adaptive colours come from the terminal's reported
   background (`tea.RequestBackgroundColor` + `lipgloss.LightDark`).
 - **Colours**: a small palette in `internal/ui/styles.go` (text, soft text,
-  muted, rules, selection), one red accent for the active view, today and
-  errors, and one colour per source (Jira blue, GitHub purple, Mail orange).
-  The terminal background is never painted.
+  muted, rules, selection), one red accent for the active tab, today,
+  overdue dates and errors, and one colour per source (Jira blue, GitHub
+  purple, Mail orange). The selection bar, ticked filters and focused form
+  fields use the text colour, so red always means "look here". Items read
+  by AI are marked ✦ but keep full weight: a mail waiting for your reply
+  is often what matters most. The terminal background is never painted.
 - **Sync = one `tea.Cmd` per source.** `tea.Batch` runs them concurrently;
   each one writes its own result to SQLite and reports back, so a failing source
   only turns its own status-bar entry red. Pressing `r` while a source is still
@@ -347,19 +359,30 @@ ones you dismissed this session, `docket --reset-dismissed` brings back all.
   so they survive the replace-on-sync above and apply to any source.
 - **Day view of today** shows Overdue, Due today and No due date. Any other
   day shows only what is due that day, so the other two are not repeated
-  on every day.
-- **Week view** shows items due in that Monday–Sunday week; `↑↓` walks the
-  cards column by column. **Month view**: `↑↓` move the focused day by one
-  (since `←→` change the month), `enter` opens that day.
-- **Layout**: a header with the wordmark on its own row; the tabs with their
-  keys and item counts, and the active filters; the Agenda's Day/Week/Month
-  and date (or a one-line description of the source tab); the list; from 110 columns a detail panel for the selected item (or
-  the focused day in Month). Keys are listed once in the footer and fully in
-  `?`, which also explains the symbols and shows each source's state. The
-  status bar has the position (`3 of 14`) and when each source last synced.
-  Wording avoids internal names: "needs your reply", not `needs_reply`; Jira
-  priorities as High/Low; empty fields are left out; red only for failures
-  and overdue dates.
+  on every day. No due date lists only what needs you (see the Needs me
+  filter) or is in progress, and counts the rest with the tab it is in
+  ("12 more without a due date: Issues (press 2)"): a tracker's undated
+  backlog can run to hundreds of issues and would bury the day.
+- **Week view** lists the items due in that Monday–Sunday week under each
+  day, like the Day view, rather than in seven columns, where titles were
+  cut to a few letters. **Month view** is a grid: `←→` move the focused day
+  by one, `↑↓` by a week, `pgup`/`pgdn` by a month, and the month follows
+  the focused day; each day shows the titles due (or how many, when they
+  don't fit); `enter` opens that day.
+- **Layout**: the tabs, with item counts (not on the Agenda, whose views
+  each show a different part of it) and the text wordmark in front; under
+  them the Agenda's Day/Week/Month and date, with the active filters and
+  search on the right; the list; from 110 columns a detail panel for the
+  selected item (or the focused day in Month). The header holds state, not
+  keys: keys are only in the footer, which shows those of whatever is on
+  screen (a popup's included), and fully in `?`, which also explains the
+  symbols and shows each source's state, and scrolls when it doesn't fit.
+  The status bar has the position (`3 of 14`), one "synced" age for the
+  sources `r` refreshes, on-demand sources by name, and only otherwise
+  what is running (with seconds, since Claude runs take minutes) or
+  failed. Wording avoids internal names: "needs your reply", not
+  `needs_reply`; Jira priorities as High/Low; empty fields are left out;
+  red only for failures, overdue dates, today and the active tab.
 - **Sorting**: priority (high first), then due date, then title.
 - **`o` only opens `http(s)` URLs**, since URLs from Claude are untrusted.
 - **Single SQLite connection** (`SetMaxOpenConns(1)`), WAL and a busy timeout:
@@ -439,15 +462,19 @@ ones you dismissed this session, `docket --reset-dismissed` brings back all.
   finished, Needs me, Overdue + today, In progress, Has due date. Issues:
   Hide finished, In progress, High priority, Has due date, Overdue + today.
   Code: Needs me, Hide drafts, CI failing. Inbox: Needs me, Has due date,
-  Overdue + today. "Hide finished" is on at start and hides done issues and
+  Overdue + today. "Hide finished" is on at first and hides done issues and
   each source's `hide_statuses` (exact names, any case). Messages that ask
-  nothing of you stay out of the Agenda. Choices are not saved between runs.
+  nothing of you stay out of the Agenda. Each tab's choices are kept for the
+  next run, in the cache (`prefs` table) rather than `config.toml`, so
+  ticking a filter never rewrites the config; deleting the cache brings
+  back the defaults.
 - **Logo**: the wordmark "Docket" with a red D and a red dot at mid
   height (`docs/logo.svg`). Terminals that draw pictures (kitty, Ghostty,
-  WezTerm, iTerm2, Sixel ones) show it in the header 3 rows tall, from PNGs
-  embedded in the binary (`internal/ui/assets`, exported from the SVG at
-  180 px high, light and dark); elsewhere it is the text `Docket•` with a
-  free row under it. Under 26 rows it is always one text line. To re-export
+  WezTerm, iTerm2, Sixel ones) show it above the tabs, 3 rows tall, from
+  PNGs embedded in the binary (`internal/ui/assets`, exported from the SVG
+  at 180 px high, light and dark), when the terminal has at least 26 rows;
+  otherwise it is the text `Docket•` at the start of the tab row, which
+  costs no row. To re-export
   after changing the SVG: `inkscape docs/logo.svg --export-type=png
   --export-height=180 --export-filename=internal/ui/assets/logo-light.png`
   (and the same with the ink set to #fcfcfc for logo-dark.png).
