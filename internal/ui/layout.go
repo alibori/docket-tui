@@ -96,7 +96,8 @@ func (m Model) mainPane(w, h int) string {
 }
 
 // header: the picture logo's rows, if it shows; the tabs (after the text
-// wordmark otherwise); on the Agenda, its views and date; a rule. The
+// wordmark otherwise); on the Agenda, a blank row to set the tabs apart,
+// then its views and date; a rule. The
 // active filters and search go on the right of the Agenda's row, or of the
 // tab row on the other tabs, which have no row of their own. Keys are in
 // the footer, not here.
@@ -134,7 +135,7 @@ func (m Model) header(w int) string {
 		}
 	}
 	sub += "  " + m.st.title.Render(m.dateRange())
-	return top + spread(tabs, "", w) + "\n" + spread(sub, m.stateText(w-lipgloss.Width(sub)), w) + "\n" + rule
+	return top + spread(tabs, "", w) + "\n\n" + spread(sub, m.stateText(w-lipgloss.Width(sub)), w) + "\n" + rule
 }
 
 // stateText is the active filters and search, in room cells if it can:

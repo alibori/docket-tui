@@ -379,10 +379,10 @@ source still returns it) to bring back any one, and
   don't fit); `enter` opens that day.
 - **Layout**: the tabs, with item counts (not on the Agenda, whose views
   each show a different part of it) and the text wordmark in front; on the
-  Agenda a row with Day/Week/Month and the date; the active filters and
-  search on the right of that row, or of the tab row on the other tabs,
-  which have no row of their own ("Filters: 2 on" when the names don't
-  fit); the list; from 110 columns a detail panel, a third of the width,
+  Agenda, after a blank row, a row with Day/Week/Month and the date; the
+  active filters and search on the right of that row, or of the tab row
+  on the other tabs, which have no row of their own ("Filters: 2 on" when
+  the names don't fit); the list; from 110 columns a detail panel, a third of the width,
   for the selected item (or the focused day in Month). Once the selection
   rests on an item for 0.3 s the panel loads its full view (Jira:
   description and comments), never for on-demand sources such as Claude

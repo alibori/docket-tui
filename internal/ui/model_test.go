@@ -691,7 +691,8 @@ func TestLogo(t *testing.T) {
 	if len(imgs) != 1 || imgs[0].Image != logoDark || imgs[0].X != 1 || imgs[0].Y != 0 || imgs[0].Height != logoRows {
 		t.Fatalf("images = %+v", imgs)
 	}
-	if l := lines(m); strings.TrimSpace(l[0]+l[1]+l[2]) != "" || !strings.Contains(l[3], "Agenda") {
+	if l := lines(m); strings.TrimSpace(l[0]+l[1]+l[2]) != "" || !strings.Contains(l[3], "Agenda") ||
+		strings.TrimSpace(l[4]) != "" || !strings.Contains(l[5], "Week") { // a blank row between the tabs and the views
 		t.Errorf("rows under the picture:\n%s", strings.Join(l[:5], "\n"))
 	}
 	m, _ = m.Update(tea.KeyPressMsg{Text: "?", Code: '?'})

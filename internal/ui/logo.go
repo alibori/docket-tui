@@ -69,11 +69,12 @@ func (m Model) wordmark() string {
 }
 
 // headerH is how many rows the header takes: the picture's rows, if it
-// shows, then the tabs, the Agenda's row of views and the rule.
+// shows, then the tabs, on the Agenda a blank row and its row of views,
+// and the rule.
 func (m Model) headerH() int {
 	n := 2
 	if m.tab == tabAgenda {
-		n++
+		n += 2
 	}
 	if m.pictureLogo() {
 		n += logoRows
