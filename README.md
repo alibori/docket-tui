@@ -73,7 +73,8 @@ left out and named in the footer.
 
 docket ships one theme, which follows your terminal's light or dark
 background. To make your own, add `themes/<name>.toml` next to
-`config.toml`, set `theme = "<name>"` in `config.toml` and restart. A theme
+`config.toml`, set `theme = "<name>"` in `config.toml` and restart docket
+(the theme is read at startup: no rebuild or `make install` needed). A theme
 lists only the colours it changes (`"#rrggbb"`, used in light and dark);
 everything else keeps the built-in value. The built-in theme, as light /
 dark, with every key a theme can set:
