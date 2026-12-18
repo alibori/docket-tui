@@ -490,8 +490,11 @@ source still returns it) to bring back any one, and
   next run, in the cache (`prefs` table) rather than `config.toml`, so
   ticking a filter never rewrites the config; deleting the cache brings
   back the defaults.
+- **English, Monday weeks, day-first dates**: day and month names are in
+  English, weeks start on Monday, and dates read "2 Jan" (older mail
+  "2 Jan 25"). There is no setting for these yet.
 - **Logo**: the wordmark "Docket" with a red D and a red dot at mid
-  height (`docs/logo.svg`). Terminals that draw pictures (kitty, Ghostty,
+  height (`docs/logo.svg`, letters drawn as paths so it needs no font). Terminals that draw pictures (kitty, Ghostty,
   WezTerm, iTerm2, Sixel ones) show it above the tabs, 3 rows tall, from
   PNGs embedded in the binary (`internal/ui/assets`, exported from the SVG
   at 180 px high, light and dark; their empty left margin is cut off when
