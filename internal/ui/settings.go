@@ -2,6 +2,7 @@ package ui
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"log/slog"
 	"os"
@@ -243,7 +244,8 @@ func (m Model) saveSource() tea.Cmd {
 	}
 	f.saving = true
 	path, env, build := m.opts.ConfigPath, m.opts.Env, m.opts.Sources
-	return func() tea.Msg {
+	// A job, so quitting waits for the keyring and config.toml to agree.
+	return m.job(func(context.Context) tea.Msg {
 		if _, err := src.Instance(env, secrets); err != nil {
 			return settingsSavedMsg{err: err}
 		}
@@ -256,7 +258,7 @@ func (m Model) saveSource() tea.Cmd {
 			return settingsSavedMsg{err: err}
 		}
 		return applied(cfg, build)
-	}
+	})
 }
 
 // applied is the message for a saved cfg, with its sources built.
@@ -280,7 +282,7 @@ func (m Model) deleteSource(src config.Source) tea.Cmd {
 	}
 	m.settings.saving = true
 	path, build, st := m.opts.ConfigPath, m.opts.Sources, m.opts.Store
-	return func() tea.Msg {
+	return m.job(func(context.Context) tea.Msg {
 		config.DeleteSecrets(src)
 		if err := config.Save(path, cfg); err != nil {
 			return settingsSavedMsg{err: err}
@@ -289,7 +291,7 @@ func (m Model) deleteSource(src config.Source) tea.Cmd {
 			slog.Warn("forget deleted source", "source", src.Name, "err", err)
 		}
 		return applied(cfg, build)
-	}
+	})
 }
 
 func (m Model) settingsView(h int) string {

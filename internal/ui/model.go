@@ -447,7 +447,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.PasteMsg: // bracketed paste arrives as one message, not as keys
 		var cmd tea.Cmd
 		switch {
-		case m.mode == modeSettings:
+		case m.mode == modeSettings && m.settings.screen == scrEdit: // the list and type screens have no inputs
 			f := m.settings
 			f.inputs[f.focus], cmd = f.inputs[f.focus].Update(msg)
 		case m.replying != nil:
@@ -539,7 +539,7 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		case key.Matches(msg, keys.Close, keys.Dismissed):
 			m.mode = modeMain
 		case key.Matches(msg, keys.Down):
-			m.goneSel = min(m.goneSel+1, len(m.gone)-1)
+			m.goneSel = max(0, min(m.goneSel+1, len(m.gone)-1))
 		case key.Matches(msg, keys.Up):
 			m.goneSel = max(m.goneSel-1, 0)
 		case key.Matches(msg, keys.Open, keys.Undo):
@@ -713,19 +713,19 @@ func (m Model) loadGone() tea.Msg {
 
 // restore brings back the dismissed item selected in the U popup.
 func (m *Model) restore() tea.Cmd {
-	if m.goneSel >= len(m.gone) {
+	if m.goneSel < 0 || m.goneSel >= len(m.gone) {
 		return nil
 	}
 	it := m.gone[m.goneSel]
 	m.undo = slices.DeleteFunc(m.undo, func(o model.Item) bool { return o.ID == it.ID })
 	st := m.opts.Store
-	return func() tea.Msg {
+	return m.job(func(context.Context) tea.Msg {
 		if err := st.Undismiss(it.ID); err != nil {
 			return flashMsg("bring back failed: " + err.Error())
 		}
 		items, err := st.DismissedItems()
 		return goneMsg{items: items, err: err, restored: it.Title}
-	}
+	})
 }
 
 // showDetail points the detail popup at the selected item, from the top
@@ -988,12 +988,13 @@ func (m *Model) dismiss() tea.Cmd {
 	}
 	m.undo = append(m.undo, it) // the detail popup stays open and moves on (loadedMsg)
 	st := m.opts.Store
-	return func() tea.Msg {
+	// A job: x then q at once must still save the dismissal before the cache closes.
+	return m.job(func(context.Context) tea.Msg {
 		if err := st.Dismiss(it.ID, time.Now()); err != nil {
 			return flashMsg("dismiss failed: " + err.Error())
 		}
 		return dismissMsg{title: it.Title, mail: it.Kind == model.KindMessage}
-	}
+	})
 }
 
 func (m *Model) undoDismiss() tea.Cmd {
@@ -1004,12 +1005,12 @@ func (m *Model) undoDismiss() tea.Cmd {
 	it := m.undo[len(m.undo)-1]
 	m.undo = m.undo[:len(m.undo)-1]
 	st := m.opts.Store
-	return func() tea.Msg {
+	return m.job(func(context.Context) tea.Msg {
 		if err := st.Undismiss(it.ID); err != nil {
 			return flashMsg("undo failed: " + err.Error())
 		}
 		return dismissMsg{title: it.Title, undo: true}
-	}
+	})
 }
 
 func (m Model) openSelected() tea.Cmd {

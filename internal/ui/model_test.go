@@ -964,6 +964,11 @@ func TestDismissedPopup(t *testing.T) {
 	if !strings.Contains(screen(), "Nothing dismissed.") {
 		t.Fatalf("empty:\n%s", screen())
 	}
+	do(tea.KeyPressMsg{Text: "j", Code: 'j'}) // an empty list: no row -1 to bring back
+	do(tea.KeyPressMsg{Code: tea.KeyEnter})
+	do(tea.KeyPressMsg{Code: tea.KeyEscape})
+	do(tea.KeyPressMsg{Text: "s", Code: 's'}) // a paste on the sources list, which has no inputs
+	do(tea.PasteMsg{Content: "pasted"})
 	do(tea.KeyPressMsg{Code: tea.KeyEscape})
 	do(tea.KeyPressMsg{Text: "x", Code: 'x'}) // Fix login redirect loop
 	do(tea.KeyPressMsg{Text: "U", Code: 'U'})
