@@ -66,7 +66,10 @@ func TestDismiss(t *testing.T) {
 		t.Fatalf("undismiss: %+v", items)
 	}
 	s.Dismiss("jira:A-1", now)
-	s.Dismiss("jira:A-2", now)
+	s.Dismiss("jira:A-2", now.Add(time.Second))
+	if d, err := s.DismissedItems(); err != nil || len(d) != 2 || d[0].ID != "jira:A-2" {
+		t.Fatalf("dismissed = %+v, %v; want the last dismissed first", d, err)
+	}
 	if n, err := s.ResetDismissed(); n != 2 || err != nil {
 		t.Fatalf("reset = %d %v", n, err)
 	}

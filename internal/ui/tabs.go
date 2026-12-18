@@ -234,8 +234,12 @@ func (m Model) sourceView(w, h int) string {
 			if it.Status != "" { // asks something of you: stands out like unread mail
 				sender, subj = m.st.title, m.st.text
 			}
+			subjW, sumW := min(34, w/4), 0
+			if w < 100 { // no room for a readable summary: the subject gets it
+				subjW, sumW = 0, -1
+			}
 			return []string{m.listLine(it, w, sel, m.srcCell(it), cell{cmp.Or(from, it.Title), min(20, w/5), sender},
-				cell{cmp.Or(subject, it.Title), min(34, w/4), subj}, cell{summary, 0, m.st.muted},
+				cell{cmp.Or(subject, it.Title), subjW, subj}, cell{summary, sumW, m.st.muted},
 				m.mailTag(it), cell{mailDate(it.UpdatedAt, m.now), 7, m.st.muted})}
 		})
 	}
@@ -285,7 +289,7 @@ func (m Model) mailTag(it model.Item) cell {
 		}
 		tag = by + shortDate(*it.Due, m.now)
 		if model.BucketOf(it, m.now) == model.Overdue {
-			st = m.st.err
+			tag, st = "! "+tag, m.st.err // not by colour alone
 		}
 	}
 	return cell{tag, 19, st}
@@ -313,11 +317,10 @@ func (m Model) dueCell(it model.Item) cell {
 	if it.Due == nil {
 		return cell{"", 10, m.st.muted}
 	}
-	st := m.st.muted
 	if model.BucketOf(it, m.now) == model.Overdue {
-		st = m.st.err
+		return cell{"! " + shortDate(*it.Due, m.now), 10, m.st.err} // not by colour alone
 	}
-	return cell{shortDate(*it.Due, m.now), 10, st}
+	return cell{shortDate(*it.Due, m.now), 10, m.st.muted}
 }
 
 // mailParts splits a mail item's Detail into the sender's name (or

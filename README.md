@@ -303,6 +303,7 @@ tells Claude to treat email as data, not instructions.
 | `esc`          | close details / help, clear the search           |
 | `o`            | open the item URL in the browser                 |
 | `x` / `u`      | dismiss (messages: mark done) / undo the last one |
+| `U`            | dismissed items: `enter` brings one back          |
 | `D`            | message: draft a reply (saved as a draft, never sent) |
 | `I`            | message: mark as read at the source              |
 | `e`            | in a message thread: expand / fold older messages |
@@ -313,14 +314,17 @@ tells Claude to treat email as data, not instructions.
 | `?`            | help                                             |
 | `q`            | quit (asks again while Claude drafts or marks mail read) |
 
-The footer always lists the keys of what is on screen; `?` lists them all.
-In the details, `x`, `I` and `← →` keep the popup open on the next item, so
-you can go through a list without leaving it; a mail's thread only loads
-when you press `enter` there, since reading it takes a Claude run.
+The footer always lists the keys of what is on screen, as many as fit;
+`?` lists them all. In the details, `x`, `I` and `← →` keep the popup open
+on the next item, so you can go through a list without leaving it; a
+mail's thread only loads when you press `enter` there, since reading it
+takes a Claude run, and `esc` while it loads stops that run.
 
 Dismissing (`x`) only hides the item in docket: its source is not
 touched. It stays hidden across syncs and restarts; `u` brings back the last
-ones you dismissed this session, `docket --reset-dismissed` brings back all.
+ones you dismissed this session, `U` lists every dismissed item (while its
+source still returns it) to bring back any one, and
+`docket --reset-dismissed` brings back all.
 
 ## Troubleshooting
 
@@ -331,7 +335,7 @@ ones you dismissed this session, `docket --reset-dismissed` brings back all.
 - Details, including Claude's stderr and any dropped Claude elements, are in
   `~/.local/state/docket/docket.log`.
 - docket needs a terminal of at least 60×15; the detail panel on the right
-  appears from 110 columns.
+  appears from 110 columns, a third of the width (at least 38 columns).
 
 ## Design decisions
 
@@ -370,19 +374,27 @@ ones you dismissed this session, `docket --reset-dismissed` brings back all.
   the focused day; each day shows the titles due (or how many, when they
   don't fit); `enter` opens that day.
 - **Layout**: the tabs, with item counts (not on the Agenda, whose views
-  each show a different part of it) and the text wordmark in front; under
-  them the Agenda's Day/Week/Month and date, with the active filters and
-  search on the right; the list; from 110 columns a detail panel for the
-  selected item (or the focused day in Month). The header holds state, not
-  keys: keys are only in the footer, which shows those of whatever is on
-  screen (a popup's included), and fully in `?`, which also explains the
-  symbols and shows each source's state, and scrolls when it doesn't fit.
-  The status bar has the position (`3 of 14`), one "synced" age for the
-  sources `r` refreshes, on-demand sources by name, and only otherwise
-  what is running (with seconds, since Claude runs take minutes) or
-  failed. Wording avoids internal names: "needs your reply", not
-  `needs_reply`; Jira priorities as High/Low; empty fields are left out;
-  red only for failures, overdue dates, today and the active tab.
+  each show a different part of it) and the text wordmark in front; on the
+  Agenda a row with Day/Week/Month and the date; the active filters and
+  search on the right of that row, or of the tab row on the other tabs,
+  which have no row of their own ("Filters: 2 on" when the names don't
+  fit); the list; from 110 columns a detail panel, a third of the width,
+  for the selected item (or the focused day in Month). Once the selection
+  rests on an item for 0.3 s the panel loads its full view (Jira:
+  description and comments), never for on-demand sources such as Claude
+  mail, which wait for `enter`. The header holds state, not keys: keys are
+  only in the footer, which shows those of whatever is on screen (a
+  popup's included) in order of use, dropping whole ones that don't fit,
+  and fully in `?`, which also explains the symbols and shows each
+  source's state, and scrolls when it doesn't fit. The status bar has the
+  position (`3 of 14`), one "synced" age for the sources `r` refreshes,
+  on-demand sources by name, and only otherwise what is running (with
+  seconds, since Claude runs take minutes) or failed. Below 100 columns
+  the Inbox leaves out the summary column (the panel or `enter` show it)
+  so subjects stay readable. Wording avoids internal names: "needs your
+  reply", not `needs_reply`; Jira priorities as High/Low; empty fields are
+  left out; red only for failures, overdue dates, today and the active
+  tab. Overdue dates also start with `!`, so they don't rely on colour.
 - **Sorting**: priority (high first), then due date, then title.
 - **`o` only opens `http(s)` URLs**, since URLs from Claude are untrusted.
 - **Single SQLite connection** (`SetMaxOpenConns(1)`), WAL and a busy timeout:

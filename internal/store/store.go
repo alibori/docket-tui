@@ -91,9 +91,21 @@ func migrate(db *sql.DB) error {
 
 func (s *Store) Close() error { return s.db.Close() }
 
+// Items are the cached items, without the dismissed ones.
 func (s *Store) Items() ([]model.Item, error) {
-	rows, err := s.db.Query(`SELECT id, source, kind, title, status, priority, due, updated_at, url, inferred, detail, stage, ref
+	return s.items(`SELECT id, source, kind, title, status, priority, due, updated_at, url, inferred, detail, stage, ref
 		FROM items WHERE id NOT IN (SELECT id FROM dismissed)`)
+}
+
+// DismissedItems are the cached items hidden with Dismiss, last dismissed
+// first. Ones their source no longer returns are gone from the cache.
+func (s *Store) DismissedItems() ([]model.Item, error) {
+	return s.items(`SELECT i.id, source, kind, title, status, priority, due, updated_at, url, inferred, detail, stage, ref
+		FROM items i JOIN dismissed d ON d.id = i.id ORDER BY d.at DESC, i.title`)
+}
+
+func (s *Store) items(query string) ([]model.Item, error) {
+	rows, err := s.db.Query(query)
 	if err != nil {
 		return nil, err
 	}

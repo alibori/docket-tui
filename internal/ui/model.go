@@ -3,10 +3,12 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os/exec"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -37,12 +39,13 @@ const (
 type uiMode int
 
 const (
-	modeMain     uiMode = iota // the tab's list, or the Agenda
-	modeFilter                 // typing the text filter in the footer, over the list
-	modeDetail                 // the item popup
-	modeHelp                   // the ? popup
-	modePicker                 // the f popup
-	modeSettings               // the settings form, held in m.settings
+	modeMain      uiMode = iota // the tab's list, or the Agenda
+	modeFilter                  // typing the text filter in the footer, over the list
+	modeDetail                  // the item popup
+	modeHelp                    // the ? popup
+	modePicker                  // the f popup
+	modeSettings                // the settings form, held in m.settings
+	modeDismissed               // the U popup: dismissed items, to bring back
 )
 
 type Options struct {
@@ -80,6 +83,8 @@ type Model struct {
 	dark     bool                   // terminal background is dark
 	imgProto tea.ImageProtocol      // how the terminal draws pictures (Auto until it answers)
 	pickSel  int                    // selected row in the f popup
+	gone     []model.Item           // the U popup's dismissed items, last dismissed first
+	goneSel  int                    // selected row in the U popup
 	st       styles
 	items    []model.Item
 	syncs    map[string]store.SyncState
@@ -144,10 +149,28 @@ type (
 
 type detailEntry struct {
 	loading bool
-	started time.Time // when loading began
+	started time.Time          // when loading began
+	cancel  context.CancelFunc // stops the loading (closing the popup stops a Claude run)
 	d       sources.Details
 	err     error
 }
+
+type (
+	// peekMsg: the selection rested on id a moment, so the side panel may
+	// load its full view.
+	peekMsg string
+	// goneMsg carries the dismissed items for the U popup, after restored
+	// (a title) was brought back, if any.
+	goneMsg struct {
+		items    []model.Item
+		err      error
+		restored string
+	}
+)
+
+// peekDelay is how long the selection must rest on an item before the side
+// panel loads its full view: holding j through a list fetches nothing.
+const peekDelay = 300 * time.Millisecond
 
 func New(opts Options) Model {
 	if opts.Ctx == nil {
@@ -320,7 +343,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.mode == modeDetail { // an item left (x, I): the popup moves on to the next
 			return m, m.showDetail(false)
 		}
-		return m, nil
+		return m, m.peek()
 	case syncDoneMsg:
 		delete(m.running, msg.Source)
 		return m, m.load
@@ -339,7 +362,27 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.flash, m.flashErr = string(msg), true
 		return m, nil
 	case detailsMsg:
+		if errors.Is(msg.err, context.Canceled) { // stopped on purpose (stopLoading, quit)
+			return m, nil
+		}
 		m.details[msg.id] = detailEntry{d: msg.d, err: msg.err}
+		return m, nil
+	case peekMsg:
+		if it, ok := m.selected(); ok && it.ID == string(msg) && m.mode == modeMain {
+			return m, m.loadDetails(it)
+		}
+		return m, nil
+	case goneMsg:
+		if msg.err != nil {
+			m.flash, m.flashErr = "Couldn't read the dismissed items: "+msg.err.Error(), true
+			return m, nil
+		}
+		m.gone = msg.items
+		m.goneSel = max(0, min(m.goneSel, len(m.gone)-1))
+		if msg.restored != "" {
+			m.flash, m.flashErr = "Restored “"+msg.restored+"”.", false
+			return m, m.load
+		}
 		return m, nil
 	case markedMsg:
 		delete(m.marking, msg.it.ID)
@@ -395,7 +438,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case tea.KeyPressMsg:
-		return m.onKey(msg)
+		before := m.selectedID()
+		next, cmd := m.onKey(msg)
+		if nm := next.(Model); nm.selectedID() != before {
+			return nm, tea.Batch(cmd, nm.peek())
+		}
+		return next, cmd
 	case tea.PasteMsg: // bracketed paste arrives as one message, not as keys
 		var cmd tea.Cmd
 		switch {
@@ -484,11 +532,26 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.scroll = max(m.scroll-1, 0)
 		}
 		return m, nil
+	case modeDismissed:
+		switch {
+		case key.Matches(msg, keys.Quit):
+			return m.quit(armed)
+		case key.Matches(msg, keys.Close, keys.Dismissed):
+			m.mode = modeMain
+		case key.Matches(msg, keys.Down):
+			m.goneSel = min(m.goneSel+1, len(m.gone)-1)
+		case key.Matches(msg, keys.Up):
+			m.goneSel = max(m.goneSel-1, 0)
+		case key.Matches(msg, keys.Open, keys.Undo):
+			return m, m.restore()
+		}
+		return m, nil
 	case modeDetail:
 		switch {
 		case key.Matches(msg, keys.Quit):
 			return m.quit(armed)
 		case key.Matches(msg, keys.Close):
+			m.stopLoading()
 			m.mode = modeMain
 		case key.Matches(msg, keys.Open): // the full view, if it waits for enter
 			if it, ok := m.selected(); ok {
@@ -567,6 +630,9 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, m.dismiss()
 	case key.Matches(msg, keys.Undo):
 		return m, m.undoDismiss()
+	case key.Matches(msg, keys.Dismissed):
+		m.mode, m.goneSel, m.gone = modeDismissed, 0, nil
+		return m, m.loadGone
 	case key.Matches(msg, keys.Draft):
 		return m, m.startReply()
 	case key.Matches(msg, keys.MarkRead):
@@ -605,6 +671,63 @@ func (m Model) quit(armed bool) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// stopLoading stops fetching the detail popup's item, when the popup
+// closes or moves on: a Claude run reading a mail needn't run on for
+// nothing. enter fetches it again.
+func (m *Model) stopLoading() {
+	if e, ok := m.details[m.detailID]; ok && e.loading {
+		e.cancel()
+		delete(m.details, m.detailID)
+	}
+}
+
+// selectedID is the selected item's id, or "".
+func (m Model) selectedID() string {
+	it, _ := m.selected()
+	return it.ID
+}
+
+// peek asks to load the selected item's full view for the side panel once
+// the selection rests on it; only where that is cheap (not an on-demand
+// source: no Claude run without enter) and the panel shows.
+func (m Model) peek() tea.Cmd {
+	it, ok := m.selected()
+	if !ok || m.mode != modeMain || m.w < rightFrom {
+		return nil
+	}
+	in, _ := m.inst(it.Source)
+	if _, can := in.Src.(sources.Detailer); !can || in.OnDemand {
+		return nil
+	}
+	if _, done := m.details[it.ID]; done {
+		return nil
+	}
+	return tea.Tick(peekDelay, func(time.Time) tea.Msg { return peekMsg(it.ID) })
+}
+
+// loadGone reads the dismissed items for the U popup.
+func (m Model) loadGone() tea.Msg {
+	items, err := m.opts.Store.DismissedItems()
+	return goneMsg{items: items, err: err}
+}
+
+// restore brings back the dismissed item selected in the U popup.
+func (m *Model) restore() tea.Cmd {
+	if m.goneSel >= len(m.gone) {
+		return nil
+	}
+	it := m.gone[m.goneSel]
+	m.undo = slices.DeleteFunc(m.undo, func(o model.Item) bool { return o.ID == it.ID })
+	st := m.opts.Store
+	return func() tea.Msg {
+		if err := st.Undismiss(it.ID); err != nil {
+			return flashMsg("bring back failed: " + err.Error())
+		}
+		items, err := st.DismissedItems()
+		return goneMsg{items: items, err: err, restored: it.Title}
+	}
+}
+
 // showDetail points the detail popup at the selected item, from the top
 // and folded, and loads its full view. A full view that takes an
 // on-demand run (Claude reading a mail) only loads when fetch is true (the
@@ -617,6 +740,9 @@ func (m *Model) showDetail(fetch bool) tea.Cmd {
 	}
 	if m.mode == modeDetail && it.ID == m.detailID {
 		return nil
+	}
+	if m.mode == modeDetail {
+		m.stopLoading()
 	}
 	m.mode, m.detailID, m.scroll, m.expanded = modeDetail, it.ID, 0, false
 	if in, _ := m.inst(it.Source); in.OnDemand && !fetch {
@@ -764,9 +890,11 @@ func (m *Model) loadDetails(it model.Item) tea.Cmd {
 	if in.OnDemand {
 		wait = 4 * time.Minute // e.g. a Claude run, which stops itself at 3
 	}
-	m.details[it.ID] = detailEntry{loading: true, started: time.Now()}
-	return m.job(func(ctx context.Context) tea.Msg {
-		ctx, cancel := context.WithTimeout(ctx, wait)
+	stop, cancel := context.WithCancel(m.opts.Ctx)
+	m.details[it.ID] = detailEntry{loading: true, started: time.Now(), cancel: cancel}
+	return m.job(func(context.Context) tea.Msg {
+		ctx, done := context.WithTimeout(stop, wait)
+		defer done()
 		defer cancel()
 		full, err := d.Details(ctx, id)
 		if err != nil {

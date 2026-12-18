@@ -70,7 +70,7 @@ func TestKeysAndViews(t *testing.T) {
 
 	expect("Overdue", "Due today", "No due date", "Fix login redirect loop", "synced just now")
 	// Undated backlog stays in its tab; the day only counts it.
-	expect("1 more without a due date: Issues (press 2)")
+	expect("1 more without a due date: Issues (press 2)", "! 16 Dec") // overdue: not by colour alone
 	if strings.Contains(screen(), "Upgrade the web framework") {
 		t.Fatal("undated backlog issue in today's Day view")
 	}
@@ -354,20 +354,29 @@ func TestDetailsPopup(t *testing.T) {
 	syncDemo(t, st)
 	var m tea.Model = New(Options{Store: st, Config: config.Defaults(),
 		Sources: func(config.Config) ([]sources.Instance, error) { return sources.DemoInstances(), nil }})
-	do := func(msg tea.Msg) {
+	do := func(msg tea.Msg) { // follows the commands: load → peek → details
 		var cmd tea.Cmd
 		m, cmd = m.Update(msg)
-		if cmd != nil {
-			if next := cmd(); next != nil {
-				m, _ = m.Update(next)
+		for range 3 {
+			if cmd == nil {
+				return
 			}
+			next := cmd()
+			if next == nil {
+				return
+			}
+			m, cmd = m.Update(next)
 		}
 	}
 	screen := func() string { return ansi.Strip(m.View().Content) }
 	do(tea.WindowSizeMsg{Width: 120, Height: 24})
 	do(m.(Model).load())
 
-	// Jira item: enter fetches description and comments; the popup scrolls.
+	// The side panel loads the selected issue's full view by itself.
+	if s := screen(); !strings.Contains(s, "Description") {
+		t.Fatalf("panel without the full view:\n%s", s)
+	}
+	// Jira item: enter shows description and comments; the popup scrolls.
 	do(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if s := screen(); !strings.Contains(s, "Description") || !strings.Contains(s, "Safari 18 get sent back") {
 		t.Fatalf("details missing:\n%s", s)
@@ -383,9 +392,10 @@ func TestDetailsPopup(t *testing.T) {
 	}
 	do(tea.KeyPressMsg{Code: tea.KeyEscape})
 
-	// Mail item: sender and summary are already there, and x reads "done".
+	// Mail item: the panel shows it (here the whole thread: demo mail isn't
+	// on-demand, so the panel loads it), and x reads "done".
 	do(tea.KeyPressMsg{Text: "j", Code: 'j'})
-	if s := screen(); !strings.Contains(s, "From      Marta Puig") || !strings.Contains(s, "board meeting") || !strings.Contains(s, "x  done") {
+	if s := screen(); !strings.Contains(s, "Marta Puig") || !strings.Contains(s, "board") || !strings.Contains(s, "x  done") {
 		t.Fatalf("mail panel:\n%s", s)
 	}
 	do(tea.KeyPressMsg{Text: "x", Code: 'x'})
@@ -608,6 +618,10 @@ func TestSourceTabs(t *testing.T) {
 	}
 
 	m, _ = m.Update(tea.KeyPressMsg{Text: "2", Code: '2'})
+	// Source tabs have no row of views: their filters sit on the tab row.
+	if l := strings.Split(screen(), "\n"); !strings.Contains(l[0], "Issues 6") || !strings.Contains(l[0], "Filters: Hide finished") || !strings.HasPrefix(l[1], "────") {
+		t.Errorf("Issues header:\n%s", strings.Join(l[:3], "\n"))
+	}
 	// Jira: in-progress statuses first, then to-do ones; by priority inside.
 	if s := screen(); !order(s, "In Progress · 1", "Fix login redirect loop", "Backlog · 2", "Accessibility audit", "To Do · 3", "Export invoices", "Push notification") {
 		t.Errorf("Jira tab:\n%s", s)
@@ -618,8 +632,9 @@ func TestSourceTabs(t *testing.T) {
 	}
 	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 	// Mail: one inbox row per thread, newest first, with what needs you tagged.
-	if s := screen(); !order(s, "Unread · 4", "Marta Puig", "Q1 estimate", "Marta needs your Q1", "reply by ",
-		"Legal", "NDA for Acme", "task by ", "Office", "Office closed on 24", "The office is closed") {
+	// (The list is under 100 columns next to the panel: no summary column.)
+	if s := screen(); !order(s, "Unread · 4", "Marta Puig", "Q1 estimate", "! reply by ",
+		"Legal", "NDA for Acme", "task by ", "Office", "Office closed on 24") {
 		t.Errorf("Mail tab:\n%s", s)
 	}
 	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab}) // wraps to the Agenda
@@ -785,8 +800,19 @@ func TestReadMailAndMarkRead(t *testing.T) {
 	do(tea.WindowSizeMsg{Width: 140, Height: 40})
 	do(m.(Model).load())
 	do(tea.KeyPressMsg{Text: "4", Code: '4'})
-	if !strings.Contains(screen(), "read the message") {
+	if !strings.Contains(screen(), "Press enter to read") {
 		t.Fatalf("no enter hint:\n%s", screen())
+	}
+	// esc while the thread loads stops the run; enter starts it again.
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	id := m.(Model).detailID
+	stop := m.(Model).details[id].cancel
+	if stop == nil {
+		t.Fatal("no run started")
+	}
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	if _, ok := m.(Model).details[id]; ok {
+		t.Fatal("esc left the fetch running")
 	}
 	do(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if s := screen(); !strings.Contains(s, "Could you send me the Q1 estimate?") ||
@@ -874,6 +900,9 @@ func TestNarrowPopups(t *testing.T) {
 	key := func(k tea.KeyPressMsg) { m, _ = m.Update(k) }
 	screen := func() string { return ansi.Strip(m.View().Content) }
 
+	if l := strings.Split(screen(), "\n"); strings.HasSuffix(strings.TrimSpace(l[len(l)-1]), "…") {
+		t.Errorf("footer cut mid-hint: %q", l[len(l)-1])
+	}
 	key(tea.KeyPressMsg{Text: "j", Code: 'j'})
 	key(tea.KeyPressMsg{Code: tea.KeyEnter})
 	s := screen()
@@ -896,5 +925,49 @@ func TestNarrowPopups(t *testing.T) {
 	}
 	if s := screen(); !strings.Contains(s, "quit") || !strings.Contains(s, "100%") {
 		t.Fatalf("help, scrolled:\n%s", s)
+	}
+}
+
+// U lists the dismissed items; enter brings one back.
+func TestDismissedPopup(t *testing.T) {
+	st, _ := store.Open(":memory:")
+	defer st.Close()
+	syncDemo(t, st)
+	var m tea.Model = New(Options{Store: st, Config: config.Defaults(),
+		Sources: func(config.Config) ([]sources.Instance, error) { return sources.DemoInstances(), nil }})
+	do := func(msg tea.Msg) {
+		var cmd tea.Cmd
+		m, cmd = m.Update(msg)
+		for range 4 {
+			if cmd == nil {
+				return
+			}
+			next := cmd()
+			if next == nil {
+				return
+			}
+			m, cmd = m.Update(next)
+		}
+	}
+	screen := func() string { return ansi.Strip(m.View().Content) }
+	do(tea.WindowSizeMsg{Width: 100, Height: 30})
+	do(m.(Model).load())
+
+	do(tea.KeyPressMsg{Text: "U", Code: 'U'})
+	if !strings.Contains(screen(), "Nothing dismissed.") {
+		t.Fatalf("empty:\n%s", screen())
+	}
+	do(tea.KeyPressMsg{Code: tea.KeyEscape})
+	do(tea.KeyPressMsg{Text: "x", Code: 'x'}) // Fix login redirect loop
+	do(tea.KeyPressMsg{Text: "U", Code: 'U'})
+	if s := screen(); !strings.Contains(s, "Dismissed · 1") || !strings.Contains(s, "Fix login redirect loop") || !strings.Contains(s, "enter  bring back") {
+		t.Fatalf("list:\n%s", s)
+	}
+	do(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if s := screen(); !strings.Contains(s, "Nothing dismissed.") {
+		t.Fatalf("after enter:\n%s", s)
+	}
+	if items, _ := st.Items(); len(items) != 14 {
+		t.Errorf("store has %d items, want all 14 back", len(items))
 	}
 }

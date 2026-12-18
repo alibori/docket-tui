@@ -301,7 +301,11 @@ func (m Model) settingsView(h int) string {
 		lines = []string{m.st.title.Render("Sources"), m.st.muted.Render("Saved in " + tildePath(m.opts.ConfigPath) + "."), ""}
 		for i, s := range m.cfg.Sources {
 			t, _ := sources.TypeNamed(s.Type)
-			row := fit(cmp.Or(s.Label, t.Label), 18) + m.st.muted.Render(fit(s.Type, 14)+s.Name)
+			name := s.Name // only when it says more than the type
+			if name == s.Type {
+				name = ""
+			}
+			row := fit(cmp.Or(s.Label, t.Label), 18) + m.st.muted.Render(fit(s.Type, 14)+name)
 			lines = append(lines, m.settingsRow(i == f.sel, m.st.src(s.Name).Render("● ")+row))
 		}
 		lines = append(lines, m.settingsRow(f.sel == len(m.cfg.Sources), m.st.soft.Render("+ Add a source")))

@@ -9,6 +9,7 @@ type keyMap struct {
 	Dismiss, Undo, Toggle, Settings, Help, Quit       key.Binding
 	Presets, NextTab, PrevTab, Draft, MarkRead        key.Binding
 	ExpandAll, PageUp, PageDown, Top, Bottom          key.Binding
+	Dismissed                                         key.Binding
 }
 
 func b(keys ...string) key.Binding { return key.NewBinding(key.WithKeys(keys...)) }
@@ -27,6 +28,7 @@ var keys = keyMap{
 	Browser:    b("o"),
 	Dismiss:    b("x"),
 	Undo:       b("u"),
+	Dismissed:  b("U"), // the dismissed items, to bring one back
 	Refresh:    b("r"),
 	RefreshAll: b("R"),
 	Filter:     b("/"),
