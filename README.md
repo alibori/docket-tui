@@ -294,7 +294,7 @@ tells Claude to treat email as data, not instructions.
 
 | Key            | Action                                           |
 | -------------- | ------------------------------------------------ |
-| `1` `2` `3` `4`, `tab` | tabs: Agenda, Issues, Code, Inbox       |
+| `1` `2` `3` `4`, `tab` `shift+tab` | tabs: Agenda, Issues, Code, Inbox |
 | `d` `w` `m`    | Agenda by day / week / month                     |
 | `←` `→`, `h` `l` | previous / next day or week (Month: day)       |
 | `t`            | Agenda, today (from any tab)                     |
