@@ -1,4 +1,5 @@
-// Package sources fetches items from Jira, GitHub and the claude CLI.
+// Package sources fetches items from the source types docket knows: Jira,
+// GitHub, mail through the claude CLI, and any program printing JSON.
 package sources
 
 import (
@@ -37,6 +38,7 @@ type Details struct {
 	Total    int         // all comments, of which Comments are the last few
 }
 
+// Comment is one comment of an issue, or one message of a mail thread.
 type Comment struct {
 	Author string
 	When   time.Time

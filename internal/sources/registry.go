@@ -35,11 +35,13 @@ type Field struct {
 // (as set by the form), or what the config file decoded ([]any, int64).
 type Settings map[string]any
 
+// Str is the text setting key, trimmed; "" if unset.
 func (s Settings) Str(key string) string {
 	v, _ := s[key].(string)
 	return strings.TrimSpace(v)
 }
 
+// List is the list setting key; nil if unset.
 func (s Settings) List(key string) []string {
 	var out []string
 	switch v := s[key].(type) {
@@ -55,6 +57,7 @@ func (s Settings) List(key string) []string {
 	return out
 }
 
+// Int is the number setting key; 0 if unset.
 func (s Settings) Int(key string) int {
 	switch v := s[key].(type) {
 	case int:

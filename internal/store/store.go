@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS prefs ( -- small UI choices kept between runs
 	value TEXT NOT NULL
 );`
 
+// Store is the cache: one SQLite connection.
 type Store struct{ db *sql.DB }
 
 // Open opens (creating if needed) the database at path; ":memory:" works too.
@@ -175,6 +176,7 @@ func (s *Store) Dismiss(id string, at time.Time) error {
 	return err
 }
 
+// Undismiss shows a dismissed item again.
 func (s *Store) Undismiss(id string) error {
 	_, err := s.db.Exec(`DELETE FROM dismissed WHERE id = ?`, id)
 	return err
@@ -189,6 +191,7 @@ func (s *Store) ResetDismissed() (int64, error) {
 	return res.RowsAffected()
 }
 
+// SyncState is how a source's last sync went.
 type SyncState struct {
 	Last time.Time // zero if never synced successfully
 	Err  string
@@ -207,6 +210,7 @@ func (s *Store) RecordSync(fetcher string, at time.Time, syncErr error) error {
 	return err
 }
 
+// Syncs is every source's sync state, by source name.
 func (s *Store) Syncs() (map[string]SyncState, error) {
 	rows, err := s.db.Query(`SELECT fetcher, last_sync, error FROM sync`)
 	if err != nil {

@@ -1,4 +1,6 @@
-// Package ui is the bubbletea front end: day, week and month views.
+// Package ui is the Bubble Tea front end: the tabs (Agenda by day, week
+// and month; Issues, Code, Inbox), the detail, help, filter and dismissed
+// popups, and the settings form.
 package ui
 
 import (
@@ -49,10 +51,11 @@ const (
 	modeDismissed               // the U popup: dismissed items, to bring back
 )
 
+// Options is what main hands the UI.
 type Options struct {
-	Store      *store.Store
-	Config     config.Config
-	ConfigPath string
+	Store      *store.Store  // the cache the views read and syncs write
+	Config     config.Config // the config as loaded; the settings form changes a copy
+	ConfigPath string        // where the settings form saves it
 	// Sources builds the configured sources from a config; called at start
 	// and again (in the background) after the settings form saves. The ones
 	// with problems are left out and named in the error.
@@ -67,6 +70,7 @@ type Options struct {
 	NoticeErr bool // show Notice as an error (red)
 }
 
+// Model is the whole UI state; Update returns a changed copy.
 type Model struct {
 	opts     Options
 	cfg      config.Config
@@ -173,6 +177,8 @@ type (
 // panel loads its full view: holding j through a list fetches nothing.
 const peekDelay = 300 * time.Millisecond
 
+// New builds the UI from opts, building the configured sources; ones with
+// problems are left out and named in the footer.
 func New(opts Options) Model {
 	if opts.Ctx == nil {
 		opts.Ctx = context.Background()
@@ -219,6 +225,7 @@ func New(opts Options) Model {
 	}
 }
 
+// Init shows the cache, then starts the first refresh and the timers.
 func (m Model) Init() tea.Cmd {
 	return tea.Batch(
 		m.load,                     // render from cache first
@@ -322,6 +329,7 @@ func (m *Model) refreshOne(in sources.Instance) tea.Cmd {
 	return m.job(func(ctx context.Context) tea.Msg { return syncDoneMsg(refresh.Run(ctx, st, in)) })
 }
 
+// Update handles one message; slow work goes out as a job (m.job).
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
@@ -921,7 +929,7 @@ func (m Model) sourceOf(it model.Item) sources.Source {
 	return in.Src
 }
 
-// markRead marks the selected mail read in Gmail, then drops it from the
+// markRead marks the selected mail read in the mail service, then drops it from the
 // list (the next check would anyway).
 func (m *Model) markRead() tea.Cmd {
 	it, ok := m.selected()
@@ -1053,6 +1061,7 @@ func (m Model) openSelected() tea.Cmd {
 
 // ---- rendering ----
 
+// View draws the screen, in the alternate screen buffer.
 func (m Model) View() tea.View {
 	v := tea.NewView(m.render())
 	v.Images = m.logoImage()

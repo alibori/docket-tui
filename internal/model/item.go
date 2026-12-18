@@ -24,6 +24,8 @@ const (
 	AskTask  = "task"
 )
 
+// Item is one thing to look at, from any source: an issue, a review, a
+// change or a message.
 type Item struct {
 	ID        string // "<source>:<the source's own id>", e.g. "jira:PROJ-123"
 	Source    string // the configured source's name, e.g. "jira" or "work-mail"

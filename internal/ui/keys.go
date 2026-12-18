@@ -2,7 +2,7 @@ package ui
 
 import "charm.land/bubbles/v2/key"
 
-// keyMap holds the bindings; their help is written out in helpView.
+// keyMap holds the bindings; their help is written out in helpLines.
 type keyMap struct {
 	Day, Week, Month, Prev, Next, Today, Up, Down     key.Binding
 	Open, Close, Browser, Refresh, RefreshAll, Filter key.Binding

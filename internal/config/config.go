@@ -31,6 +31,7 @@ type Source struct {
 	Values sources.Settings
 }
 
+// Config is the whole config.toml.
 type Config struct {
 	Theme   string   // a file in Dir()/themes, without .toml; "" = the built-in one
 	Sources []Source // in file order

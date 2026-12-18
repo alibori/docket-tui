@@ -22,6 +22,7 @@ func DemoInstances() []Instance {
 	}
 }
 
+// Fetch returns the made-up items of d.Part.
 func (d Demo) Fetch(_ context.Context, _ time.Time) ([]model.Item, error) {
 	today := model.StartOfDay(time.Now())
 	day := func(n int) *time.Time { t := today.AddDate(0, 0, n); return &t }
