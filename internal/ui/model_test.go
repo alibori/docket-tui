@@ -382,7 +382,7 @@ func TestMailIntervalSetting(t *testing.T) {
 	key("a")
 	press(tea.KeyDown, 0)
 	press(tea.KeyDown, 0)
-	press(tea.KeyEnter, 0) // claude-mail
+	press(tea.KeyEnter, 0)  // claude-mail
 	press('u', tea.ModCtrl) // the name field: "claude-mail" becomes "mail"
 	m, _ = m.Update(tea.PasteMsg{Content: "mail"})
 	f := m.(Model).settings

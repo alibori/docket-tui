@@ -45,10 +45,10 @@ func (c Claude) readTool() string {
 func (c Claude) Details(ctx context.Context, ref string) (Details, error) {
 	tool := c.readTool()
 	if tool == "" {
-		return Details{}, errors.New("add mcp__claude_ai_Gmail__get_thread to allowed_tools in the [claude] section of the config to read mail here")
+		return Details{}, errors.New("add the tool that fetches a whole thread (e.g. mcp__claude_ai_Gmail__get_thread) to this source's read tools (s) to read mail here")
 	}
 	if !threadID.MatchString(ref) {
-		return Details{}, fmt.Errorf("%q is not a Gmail thread id", ref)
+		return Details{}, fmt.Errorf("%q is not a thread id", ref)
 	}
 	got, err := c.oneCall(ctx, readPrompt, tool, ref, map[string]any{"threadId": ref})
 	if err != nil {
@@ -108,7 +108,7 @@ func (c Claude) MarkRead(ctx context.Context, ref string) error {
 		return errors.New("marking read is off: set mark_read_tool in the [claude] section of the config")
 	}
 	if !threadID.MatchString(ref) {
-		return fmt.Errorf("%q is not a Gmail thread id", ref)
+		return fmt.Errorf("%q is not a thread id", ref)
 	}
 	_, err := c.oneCall(ctx, markReadPrompt, c.MarkReadTool, ref, map[string]any{"threadId": ref, "labelIds": []any{"UNREAD"}})
 	return err
@@ -128,7 +128,7 @@ func (c Claude) oneCall(ctx context.Context, prompt, tool, ref string, input map
 		}
 	}
 	if got := calls[tool]; len(got) > 0 {
-		return toolCall{}, fmt.Errorf("gmail: %s", firstLine(got[len(got)-1].Result))
+		return toolCall{}, fmt.Errorf("the mail service: %s", firstLine(got[len(got)-1].Result))
 	}
 	return toolCall{}, fmt.Errorf("claude did not call %s", tool)
 }

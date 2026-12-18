@@ -122,7 +122,7 @@ type Type struct {
 }
 
 // Types are the source types, in the order the settings form offers them.
-var Types = []Type{jiraType, githubType, claudeMailType}
+var Types = []Type{jiraType, githubType, claudeMailType, commandType}
 
 // TypeNamed is the type called name.
 func TypeNamed(name string) (Type, bool) {
@@ -281,6 +281,13 @@ var envAssign = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
 // $VARS and a leading ~ are expanded; quoting is not supported, and nothing
 // may follow the program.
 func SplitCommand(command string) (env []string, program string, err error) {
+	env, program, _, err = splitCommandLine(command, false)
+	return env, program, err
+}
+
+// splitCommandLine is SplitCommand, plus the arguments after the program
+// when withArgs (expanded the same way).
+func splitCommandLine(command string, withArgs bool) (env []string, program string, args []string, err error) {
 	for _, f := range strings.Fields(command) {
 		switch {
 		case program == "" && envAssign.MatchString(f):
@@ -288,14 +295,16 @@ func SplitCommand(command string) (env []string, program string, err error) {
 			env = append(env, k+"="+expandPath(v))
 		case program == "":
 			program = expandPath(f)
+		case withArgs:
+			args = append(args, expandPath(f))
 		default:
-			return nil, "", fmt.Errorf("command %q: only NAME=value settings and one program are allowed, so remove %q", command, f)
+			return nil, "", nil, fmt.Errorf("command %q: only NAME=value settings and one program are allowed, so remove %q", command, f)
 		}
 	}
 	if program == "" {
-		return nil, "", errors.New("the command can't be empty")
+		return nil, "", nil, errors.New("the command can't be empty")
 	}
-	return env, program, nil
+	return env, program, args, nil
 }
 
 func expandPath(s string) string {

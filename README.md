@@ -2,15 +2,17 @@
 
 # docket
 
-A terminal planner that shows what to work on today, this week and
-this month: Jira issues, GitHub pull requests, and your unread mail as Claude
-reads it.
+A terminal planner that shows what to work on today, this week and this
+month: issues, code reviews and messages from the sources you configure.
+It comes with Jira, GitHub and mail (read by the `claude` CLI) built in, and
+any program that prints JSON can be a source, so Linear, GitLab or your own
+scripts fit in too.
 
-The aim is to keep Gmail and Jira closed: you read things in docket and only
-open the browser (`o`) to act. It never changes anything in Jira or GitHub.
-In Gmail it only ever does two things, each when you press its key on a
-mail: `D` creates a reply draft (never sent) and `I` marks the thread read. `docket --demo` shows
-made-up items if you want to look around first.
+The aim is to keep the trackers and the mailbox closed: you read things in
+docket and only open the browser (`o`) to act. It never changes anything in
+your sources, with two exceptions on mail, each only when you press its key:
+`D` creates a reply draft (never sent) and `I` marks the thread read.
+`docket --demo` shows made-up items if you want to look around first.
 
 ## Install
 
@@ -52,6 +54,7 @@ accounts), and they share their tab, each row labelled with its source.
 | `jira`        | Jira Cloud issues matched by a JQL search              | Issues |
 | `github`      | pull requests waiting for your review, and your own    | Code   |
 | `claude-mail` | your unread mail, read by the `claude` CLI             | Inbox  |
+| `command`     | whatever a program prints as JSON (see below)          | its `kind` |
 
 Press `s` to list, add (`a`), edit (`enter`) or delete (`x`) sources; the
 form is built from each type's settings and checks them before saving.
@@ -123,7 +126,60 @@ if it has none, the end of its active sprint (status then ends in
 reporter, labels and sprint (about 0.2 s; kept until the next `r`). Scroll
 the popup with `↑ ↓` or `space`.
 
-## Claude CLI (mail)
+## Command sources
+
+A `command` source runs a program at start, on `r` and every
+`interval_minutes` (0 = only then), and shows what it prints: a JSON array
+of items. Use it for anything docket has no type for.
+
+```toml
+[sources.linear]
+type = "command"
+label = "Linear"
+command = "LINEAR_TEAM=web ~/bin/linear-to-docket --mine"   # no shell: put pipes in a script
+kind = "issue"           # for items that don't say: issue, review, change or message
+interval_minutes = 0
+hide_statuses = ["Done"]
+status_order = []
+```
+
+Each item:
+
+| Field      | Required | Meaning                                                        |
+| ---------- | -------- | -------------------------------------------------------------- |
+| `id`       | yes      | unique and stable within the source (keeps dismissals)         |
+| `title`    | yes      | one line                                                       |
+| `kind`     |          | `issue`, `review`, `change` or `message`; decides the tab      |
+| `status`   |          | free text, e.g. `In Progress`; messages: `needs reply`, `task` |
+| `stage`    |          | `todo`, `doing` or `done` (done issues are hidden by default)  |
+| `priority` |          | 0 (none) to 5 (highest)                                        |
+| `due`      |          | ISO 8601 date or date-time                                     |
+| `updated`  |          | ISO 8601; the Inbox is sorted by it                            |
+| `url`      |          | `http(s)` link opened by `o`                                   |
+| `detail`   |          | longer text for the detail panel                               |
+
+Invalid items are dropped and logged; a non-zero exit is shown with the
+first line of the program's standard error. The program runs with docket's
+environment (so it can read its own tokens) and is stopped after a minute.
+For example, a GitLab source with the `glab` CLI and `jq`:
+
+```sh
+#!/bin/sh
+# ~/bin/gitlab-reviews: merge requests waiting for my review
+glab api "merge_requests?state=opened&reviewer_username=$(glab api user | jq -r .username)&scope=all" |
+  jq '[.[] | {id: (.id|tostring), title: "\(.references.full) \(.title)", kind: "review",
+              status: "review requested", priority: 3, url: .web_url, updated: .updated_at}]'
+```
+
+## Mail through the Claude CLI (`claude-mail`)
+
+This type reads mail through a mail connector of the `claude` CLI; its
+defaults are the claude.ai **Gmail** connector's tools. Listing unread mail
+works with any mail connector; reading a thread, marking it read and
+drafting a reply pass Gmail's argument names (`threadId`, `labelIds`,
+`replyToMessageId`), so those need a connector with the same ones. For a
+mail service without such a connector, a `command` source can list messages
+(kind `message`).
 
 docket never calls the Anthropic API. It runs the `claude` CLI you already have,
 in headless mode (Haiku), and only ever on your **claude.ai subscription**:
@@ -212,17 +268,18 @@ tells Claude to treat email as data, not instructions.
 | `↑ ↓` `space`  | in the details: scroll                           |
 | `esc`          | close detail / help, clear filter                |
 | `o`            | open the item URL in the browser                 |
-| `x` / `u`      | dismiss (mail: mark done) / undo the last one    |
-| `D`            | mail: Claude drafts a reply in Gmail (never sends) |
-| `I`            | mail: mark as read in Gmail                      |
-| `r` / `R`      | refresh Jira + GitHub / everything incl. Claude  |
+| `x` / `u`      | dismiss (messages: mark done) / undo the last one |
+| `D`            | message: draft a reply (saved as a draft, never sent) |
+| `I`            | message: mark as read at the source              |
+| `e`            | in a message thread: expand / fold older messages |
+| `r` / `R`      | refresh / also on-demand sources (Claude mail)   |
 | `/`            | filter by text (enter keeps it, esc clears it)   |
 | `f`            | this tab's filters (see below)                   |
-| `s`            | settings (tab/↑↓ move, ctrl+s save, esc cancel)  |
+| `s`            | sources: add (`a`), edit (`enter`), delete (`x`)  |
 | `?`            | help                                             |
 | `q`            | quit                                             |
 
-Dismissing (`x`) only hides the item in docket: Jira, GitHub and Gmail are not
+Dismissing (`x`) only hides the item in docket: its source is not
 touched. It stays hidden across syncs and restarts; `u` brings back the last
 ones you dismissed this session, `docket --reset-dismissed` brings back all.
 
@@ -255,7 +312,7 @@ ones you dismissed this session, `docket --reset-dismissed` brings back all.
   time of the last successful sync and is passed as `since`; a failed sync
   keeps the old items and `last_sync` and stores the error. All sources return
   full snapshots and ignore `since`: Claude always reviews the last 7 days of
-  unread mail, so the Inbox tab matches what is unread in Gmail.
+  unread mail, so the Inbox tab matches what is unread in the mailbox.
 - **Dismissals** are a separate `dismissed` table that `Items()` filters out,
   so they survive the replace-on-sync above and apply to any source.
 - **Day view of today** shows Overdue, Due today and No due date. Any other
