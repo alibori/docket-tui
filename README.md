@@ -85,7 +85,8 @@ soft     = "#343434"  # / "#e4e4e7"  secondary text
 muted    = "#5b5b5b"  # / "#b0b0b0"  hints, metadata
 line     = "#e4e4e7"  # / "#343434"  rules and borders
 selected = "#f3f3f3"  # / "#1f1f21"  selected row background
-accent   = "#e93f40"  #              active view, today, errors
+accent   = "#e93f40"  #              active view, today
+error    = "#e93f40"  #              errors, overdue dates
 # given to the sources in order, then again from the start
 sources  = ["#4169e2", "#8b5bd6", "#e49024", "#1f8a4c", "#0e7c86", "#c2337a"]
 # (dark green, teal, pink: "#3fbf74", "#2fb5c0", "#e86aa6")
@@ -344,8 +345,10 @@ source still returns it) to bring back any one, and
   current stable line. Adaptive colours come from the terminal's reported
   background (`tea.RequestBackgroundColor` + `lipgloss.LightDark`).
 - **Colours**: a small palette in `internal/ui/styles.go` (text, soft text,
-  muted, rules, selection), one red accent for the active tab, today,
-  overdue dates and errors, and one colour per source (Jira blue, GitHub
+  muted, rules, selection), red for the active tab and today (`accent`)
+  and for overdue dates and errors (`error`, its own theme key so a theme
+  can move the accent off red and keep alarms red), and one colour per
+  source (Jira blue, GitHub
   purple, Mail orange). The selection bar, ticked filters and focused form
   fields use the text colour, so red always means "look here". Items read
   by AI are marked ✦ but keep full weight: a mail waiting for your reply

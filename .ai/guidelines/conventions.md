@@ -28,7 +28,8 @@
   "High", not `4`. Empty fields are left out.
 - Mail wording is provider-neutral ("mail", not "Gmail") except where the
   Gmail connector really is meant.
-- Red (`accent`) only for failures, overdue dates, today and the active view.
+- Red only for the active view and today (`accent`) and for failures and
+  overdue dates (`error`).
 
 ## Tests
 

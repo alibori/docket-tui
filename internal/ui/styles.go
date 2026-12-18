@@ -13,7 +13,7 @@ import (
 // user theme's colours, used in both, over it. The terminal's own
 // background stays as the ground; we never paint it.
 type palette struct {
-	fg, fgSoft, muted, line, selBg, accent color.Color
+	fg, fgSoft, muted, line, selBg, accent, errC color.Color
 	// Source colours, given to the configured sources in order.
 	sources []color.Color
 }
@@ -27,7 +27,8 @@ func newPalette(isDark bool, th config.Theme) palette {
 		muted:  ld(c("#5b5b5b"), c("#b0b0b0")), // hints, metadata
 		line:   ld(c("#e4e4e7"), c("#343434")), // rules and borders
 		selBg:  ld(c("#f3f3f3"), c("#1f1f21")), // selected row
-		accent: c("#e93f40"),                   // active view, today, errors
+		accent: c("#e93f40"),                   // active view, today
+		errC:   c("#e93f40"),                   // errors, overdue dates
 		sources: []color.Color{
 			c("#4169e2"),                   // blue
 			c("#8b5bd6"),                   // purple
@@ -38,7 +39,7 @@ func newPalette(isDark bool, th config.Theme) palette {
 		},
 	}
 	for dst, v := range map[*color.Color]string{&p.fg: th.Text, &p.fgSoft: th.Soft, &p.muted: th.Muted,
-		&p.line: th.Line, &p.selBg: th.Selected, &p.accent: th.Accent} {
+		&p.line: th.Line, &p.selBg: th.Selected, &p.accent: th.Accent, &p.errC: th.Error} {
 		if v != "" {
 			*dst = c(v)
 		}
@@ -77,7 +78,7 @@ func newStyles(isDark bool, th config.Theme, names []string) styles {
 		muted:    s.Foreground(t.muted),
 		title:    s.Foreground(t.fg).Bold(true),
 		selected: s.Background(t.selBg).Foreground(t.fg).Bold(true),
-		err:      s.Foreground(t.accent).Bold(true),
+		err:      s.Foreground(t.errC).Bold(true),
 		active:   s.Foreground(t.accent).Bold(true),
 		bar:      s.Foreground(t.fg).Bold(true),
 		today:    s.Foreground(t.accent).Bold(true),

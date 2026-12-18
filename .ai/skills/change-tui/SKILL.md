@@ -27,8 +27,8 @@ description: Change docket's terminal UI (Bubble Tea v2) - keys, tabs, Day/Week/
   `helpView` (and in `footer` if it is common there), and in the README
   Keys table. Don't reuse a key already bound in the same mode.
 - Colours only from `palette` (theme-able); never paint the terminal
-  background. Red (`accent`) only for failures, overdue, today, the active
-  view. A new themeable colour also needs `config.Theme`, `newPalette`,
+  background. Red only for the active view and today (`accent`) and for
+  failures and overdue (`error`). A new themeable colour also needs `config.Theme`, `newPalette`,
   README Themes block and `TestPaletteTheme`.
 - Widths: use `fit`, `spread`, `ansi`-aware helpers; check 60×15 (minimum)
   and ≥110 columns (detail panel appears).

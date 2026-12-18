@@ -882,8 +882,11 @@ func TestTwoSourcesOneTab(t *testing.T) {
 func TestPaletteTheme(t *testing.T) {
 	base := newPalette(true, config.Theme{})
 	p := newPalette(true, config.Theme{Accent: "#00ff00", Sources: []string{"#111111"}})
-	if p.accent != lipgloss.Color("#00ff00") || p.fg != base.fg || len(p.sources) != 1 {
-		t.Errorf("accent %v fg %v sources %d", p.accent, p.fg, len(p.sources))
+	if p.accent != lipgloss.Color("#00ff00") || p.fg != base.fg || p.errC != base.errC || len(p.sources) != 1 {
+		t.Errorf("accent %v fg %v error %v sources %d", p.accent, p.fg, p.errC, len(p.sources))
+	}
+	if p := newPalette(true, config.Theme{Error: "#0000ff"}); p.errC != lipgloss.Color("#0000ff") || p.accent != base.accent {
+		t.Errorf("error %v accent %v", p.errC, p.accent)
 	}
 }
 

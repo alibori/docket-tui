@@ -12,7 +12,8 @@ type section struct {
 	title  string
 	items  []model.Item
 	empty  string // shown when items is empty; default "None."
-	accent bool   // heading in red: overdue, today
+	accent bool   // heading in the accent colour: today
+	alarm  bool   // heading in the error colour: overdue
 	quiet  bool   // when empty, only the heading (a day of the week)
 	more   string // a muted line after the items: what was left out, and where it is
 }
@@ -46,7 +47,7 @@ func (m Model) daySections() []section {
 	sortItems(today)
 	sortItems(undated)
 	return []section{
-		{title: "Overdue", items: overdue, accent: true},
+		{title: "Overdue", items: overdue, alarm: true},
 		{title: "Due today", items: today, empty: "Nothing due."},
 		{title: "No due date", items: undated, more: leftOut(left)},
 	}

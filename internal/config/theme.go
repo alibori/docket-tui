@@ -19,6 +19,7 @@ type Theme struct {
 	Line     string   `toml:"line"`
 	Selected string   `toml:"selected"`
 	Accent   string   `toml:"accent"`
+	Error    string   `toml:"error"`
 	Sources  []string `toml:"sources"`
 }
 
@@ -45,7 +46,7 @@ func LoadTheme(dir, name string) (Theme, error) {
 		return Theme{}, fmt.Errorf("theme %s: unknown key %s", path, u[0])
 	}
 	check := map[string]string{"text": th.Text, "soft": th.Soft, "muted": th.Muted,
-		"line": th.Line, "selected": th.Selected, "accent": th.Accent}
+		"line": th.Line, "selected": th.Selected, "accent": th.Accent, "error": th.Error}
 	for k, c := range check {
 		if c != "" && !hexColor.MatchString(c) {
 			return Theme{}, fmt.Errorf("theme %s: %s = %q is not a colour like \"#4169e2\"", path, k, c)

@@ -75,8 +75,10 @@ func (m Model) sectionsView(secs []section, w, h int, rows func(it model.Item, s
 		quiet := s.quiet && len(s.items) == 0
 		head := m.st.title
 		switch {
-		case s.accent:
+		case s.alarm:
 			head = m.st.err
+		case s.accent:
+			head = m.st.today
 		case quiet:
 			head = m.st.muted
 		}
