@@ -150,3 +150,17 @@ func TestJiraDetails(t *testing.T) {
 		t.Error("non-Jira id accepted")
 	}
 }
+
+// A sync and an opened issue run at once on one source: run with -race.
+func TestJiraConcurrentFetchAndDetails(t *testing.T) {
+	srv := fakeJira(t)
+	j := &Jira{BaseURL: srv.URL, Email: "me@acme.com", Token: "secret", JQL: "assignee = currentUser()"}
+	done := make(chan error)
+	go func() { _, err := j.Fetch(context.Background(), time.Time{}); done <- err }()
+	go func() { _, err := j.Details(context.Background(), "PROJ-1"); done <- err }()
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}
+}

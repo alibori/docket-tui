@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/alibori/docket-tui/internal/model"
@@ -19,6 +21,9 @@ import (
 type Jira struct {
 	BaseURL, Email, Token, JQL string
 
+	// Fetch and Details run concurrently (a sync while an issue is open):
+	// mu guards the lazily set fields below.
+	mu          sync.Mutex
 	client      *http.Client
 	sprintField string // custom field id holding sprints, "" = none; looked up once
 	looked      bool
@@ -27,13 +32,14 @@ type Jira struct {
 // Fetch returns the full current set; since is ignored so issues that leave
 // the JQL (done, reassigned) disappear.
 func (j *Jira) Fetch(ctx context.Context, _ time.Time) ([]model.Item, error) {
-	if err := j.setup(ctx); err != nil {
+	sprint, err := j.setup(ctx)
+	if err != nil {
 		return nil, err
 	}
 
 	fields := "summary,status,priority,duedate,updated"
-	if j.sprintField != "" {
-		fields += "," + j.sprintField
+	if sprint != "" {
+		fields += "," + sprint
 	}
 	var items []model.Item
 	next := ""
@@ -48,9 +54,10 @@ func (j *Jira) Fetch(ctx context.Context, _ time.Time) ([]model.Item, error) {
 			return nil, err
 		}
 		for _, raw := range page.Issues {
-			it, err := j.item(raw)
-			if err != nil {
-				return nil, err
+			it, err := j.item(raw, sprint)
+			if err != nil { // one odd issue shouldn't hide all the others
+				slog.Warn("jira: dropped issue", "err", err)
+				continue
 			}
 			items = append(items, it)
 		}
@@ -62,22 +69,29 @@ func (j *Jira) Fetch(ctx context.Context, _ time.Time) ([]model.Item, error) {
 	return items, nil
 }
 
-// setup prepares the client and finds the sprint field, once.
-func (j *Jira) setup(ctx context.Context) error {
+// setup prepares the client and finds the sprint field, once, and returns
+// that field's id ("" = none). Callers use the returned id, never
+// j.sprintField, which a later setup may still be writing.
+func (j *Jira) setup(ctx context.Context) (string, error) {
 	if j.Token == "" {
-		return errors.New("no API token: press s to add one")
+		return "", errors.New("no API token: press s to add one")
 	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
 	if j.client == nil {
 		j.client = &http.Client{Timeout: 30 * time.Second}
 	}
 	if !j.looked {
 		f, err := j.findSprintField(ctx)
 		if err != nil {
-			return err
+			// Not fatal: issues just lack sprint end dates. Retried next time;
+			// a bad token or site fails the request that follows anyway.
+			slog.Warn("jira: sprint field", "err", err)
+			return "", nil
 		}
 		j.sprintField, j.looked = f, true
 	}
-	return nil
+	return j.sprintField, nil
 }
 
 // SprintEndNote is added to the status of issues whose due date is the end
@@ -101,7 +115,7 @@ type jiraSprint struct {
 }
 
 // item maps one issue. Due is the due date, else the end of its active sprint.
-func (j *Jira) item(is jiraIssue) (model.Item, error) {
+func (j *Jira) item(is jiraIssue, sprint string) (model.Item, error) {
 	var f struct {
 		Summary string `json:"summary"`
 		Status  struct {
@@ -143,20 +157,20 @@ func (j *Jira) item(is jiraIssue) (model.Item, error) {
 	}
 	if d, err := time.ParseInLocation("2006-01-02", f.DueDate, time.Local); err == nil {
 		it.Due = &d
-	} else if end, ok := j.activeSprintEnd(is.Fields); ok {
+	} else if end, ok := activeSprintEnd(is.Fields, sprint); ok {
 		it.Due = &end
 		it.Status += SprintEndNote
 	}
 	return it, nil
 }
 
-func (j *Jira) activeSprintEnd(fields json.RawMessage) (time.Time, bool) {
-	if j.sprintField == "" {
+func activeSprintEnd(fields json.RawMessage, sprint string) (time.Time, bool) {
+	if sprint == "" {
 		return time.Time{}, false
 	}
 	var all map[string]json.RawMessage
 	var sprints []jiraSprint
-	if json.Unmarshal(fields, &all) != nil || json.Unmarshal(all[j.sprintField], &sprints) != nil {
+	if json.Unmarshal(fields, &all) != nil || json.Unmarshal(all[sprint], &sprints) != nil {
 		return time.Time{}, false
 	}
 	for _, s := range sprints {

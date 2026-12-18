@@ -24,12 +24,13 @@ func (j *Jira) Details(ctx context.Context, id string) (Details, error) {
 	if !jiraKey.MatchString(key) {
 		return Details{}, fmt.Errorf("not a Jira issue key: %s", id)
 	}
-	if err := j.setup(ctx); err != nil {
+	sprint, err := j.setup(ctx)
+	if err != nil {
 		return Details{}, err
 	}
 	fields := "description,comment,reporter,assignee,labels,issuetype,created"
-	if j.sprintField != "" {
-		fields += "," + j.sprintField
+	if sprint != "" {
+		fields += "," + sprint
 	}
 	var is struct {
 		Fields map[string]json.RawMessage `json:"fields"`
@@ -81,7 +82,7 @@ func (j *Jira) Details(ctx context.Context, id string) (Details, error) {
 		add("Created", t.In(time.Local).Format("2 Jan 2006"))
 	}
 	add("Labels", strings.Join(f.Labels, ", "))
-	if name := sprintName(is.Fields[j.sprintField]); name != "" {
+	if name := sprintName(is.Fields[sprint]); name != "" {
 		add("Sprint", name)
 	}
 	if f.Description != nil {
