@@ -119,16 +119,24 @@ func TestKeysAndViews(t *testing.T) {
 	expect("previous/next day")
 }
 
-func TestSettingsForm(t *testing.T) {
+// settingsModel is a model whose sources are built from its config, like
+// docket's, with sh standing in for claude.
+func settingsModel(t *testing.T) (tea.Model, string) {
 	keyring.MockInit()
 	t.Setenv("JIRA_API_TOKEN", "")
 	st, _ := store.Open(":memory:")
-	defer st.Close()
+	t.Cleanup(func() { st.Close() })
 	path := filepath.Join(t.TempDir(), "config.toml")
-	var m tea.Model = New(Options{Store: st, Config: config.Defaults(), ConfigPath: path,
-		Sources: func(config.Config) []sources.Instance { return nil }})
-	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	env := sources.Env{Exe: "/bin/sh", StateDir: t.TempDir()}
+	m := New(Options{Store: st, Config: config.Defaults(), ConfigPath: path, Env: env,
+		Sources: func(c config.Config) []sources.Instance { srcs, _ := c.Instances(env); return srcs }})
+	var tm tea.Model = m
+	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	return tm, path
+}
 
+func TestSettingsForm(t *testing.T) {
+	m, path := settingsModel(t)
 	typ := func(s string) {
 		for _, r := range s {
 			m, _ = m.Update(tea.KeyPressMsg{Text: string(r), Code: r})
@@ -139,6 +147,17 @@ func TestSettingsForm(t *testing.T) {
 		m, cmd = m.Update(tea.KeyPressMsg{Code: code, Mod: mod})
 		return cmd
 	}
+	tabTo := func(label string) {
+		t.Helper()
+		f := m.(Model).settings
+		for range f.fields {
+			if f.fields[f.focus].Label == label {
+				return
+			}
+			press(tea.KeyTab, 0)
+		}
+		t.Fatalf("no field %q", label)
+	}
 	save := func() {
 		t.Helper()
 		cmd := press('s', tea.ModCtrl)
@@ -147,46 +166,72 @@ func TestSettingsForm(t *testing.T) {
 		}
 		m, _ = m.Update(cmd())
 	}
+	screen := func() string { return ansi.Strip(m.View().Content) }
 
 	typ("s")
-	if !strings.Contains(ansi.Strip(m.View().Content), "Settings") {
-		t.Fatal("settings did not open")
+	if s := screen(); !strings.Contains(s, "Sources") || !strings.Contains(s, "GitHub") || !strings.Contains(s, "+ Add a source") {
+		t.Fatalf("list:\n%s", s)
 	}
+	typ("a")
+	if s := screen(); !strings.Contains(s, "What kind of source?") || !strings.Contains(s, "claude-mail") {
+		t.Fatalf("types:\n%s", s)
+	}
+	press(tea.KeyEnter, 0) // Jira, the first type
+	if s := screen(); !strings.Contains(s, "New Jira source") || !strings.Contains(s, "Site URL*") {
+		t.Fatalf("edit:\n%s", s)
+	}
+	press(tea.KeyEnd, 0)
+	typ("-work") // name "jira-work"
+	tabTo("Site URL")
 	typ("https://acme.atlassian.net/")
-	press(tea.KeyTab, 0)
+	tabTo("Email")
 	typ("me@acme.com")
-	// No token yet: validation must refuse to save.
-	if press('s', tea.ModCtrl) != nil {
-		t.Fatal("saved without a Jira token")
+	if press('s', tea.ModCtrl) != nil || !strings.Contains(m.(Model).settings.err, "API token is required") {
+		t.Fatalf("saved without a token: %q", m.(Model).settings.err)
 	}
-	press(tea.KeyTab, 0)
+	tabTo("API token")
 	m, _ = m.Update(tea.PasteMsg{Content: "secret-token"}) // terminals paste as one message
-	press(tea.KeyTab, 0)
-	for range len("claude") {
-		press(tea.KeyBackspace, 0)
-	}
-	// Alias-style command; sh exists on every PATH, unlike claude in CI.
-	m, _ = m.Update(tea.PasteMsg{Content: "CLAUDE_CONFIG_DIR=$HOME/.claude-alt sh"})
 	save()
-	if mm := m.(Model); mm.settings != nil || mm.cfg.Jira.BaseURL != "https://acme.atlassian.net" || mm.cfg.Claude.Command != "CLAUDE_CONFIG_DIR=$HOME/.claude-alt sh" {
-		t.Fatalf("not applied: settings=%v cfg=%+v", mm.settings, mm.cfg)
+	mm := m.(Model)
+	if src, i := mm.cfg.Find("jira-work"); i < 0 || src.Values.Str("base_url") != "https://acme.atlassian.net/" || mm.settings.screen != scrList {
+		t.Fatalf("not applied: %+v", mm.cfg)
 	}
-	if tok, _ := config.JiraToken(); tok != "secret-token" {
+	if in, ok := mm.inst("jira-work"); !ok || in.Label != "Jira" {
+		t.Errorf("not running: %+v", mm.srcs)
+	}
+	if tok, _ := config.Secret("jira-work", sources.Field{Key: "api_token"}); tok != "secret-token" {
 		t.Errorf("keyring token = %q", tok)
 	}
 	b, _ := os.ReadFile(path)
-	if strings.Contains(string(b), "secret-token") {
-		t.Error("token leaked into config file")
-	}
-	if cfg, _, _ := config.Load(path); cfg.Jira.Email != "me@acme.com" {
-		t.Errorf("file not saved: %+v", cfg)
+	if strings.Contains(string(b), "secret-token") || !strings.Contains(string(b), "[sources.jira-work]") {
+		t.Errorf("config file:\n%s", b)
 	}
 
-	// Reopen: empty token field keeps the stored token.
-	typ("s")
+	// Edit it again: an empty token field keeps the stored token.
+	press(tea.KeyDown, 0)
+	press(tea.KeyEnter, 0)
+	if s := screen(); !strings.Contains(s, "saved (leave empty to keep it)") || strings.Contains(s, "Name*") {
+		t.Fatalf("edit existing:\n%s", s)
+	}
 	save()
-	if tok, _ := config.JiraToken(); tok != "secret-token" {
+	if tok, _ := config.Secret("jira-work", sources.Field{Key: "api_token"}); tok != "secret-token" {
 		t.Errorf("token lost on resave: %q", tok)
+	}
+
+	// Delete it: x asks, y deletes, and the token goes too.
+	press(tea.KeyDown, 0)
+	typ("x")
+	if !strings.Contains(screen(), "Delete Jira (jira-work) and its saved token?") {
+		t.Fatalf("no confirm:\n%s", screen())
+	}
+	var cmd tea.Cmd
+	m, cmd = m.Update(tea.KeyPressMsg{Text: "y", Code: 'y'})
+	m, _ = m.Update(cmd())
+	if _, i := m.(Model).cfg.Find("jira-work"); i >= 0 {
+		t.Error("not deleted")
+	}
+	if tok, _ := config.Secret("jira-work", sources.Field{Key: "api_token"}); tok != "" {
+		t.Errorf("token left in the keyring: %q", tok)
 	}
 }
 
@@ -301,65 +346,77 @@ func TestDetailsPopup(t *testing.T) {
 }
 
 func TestMailIntervalSetting(t *testing.T) {
-	keyring.MockInit()
-	st, _ := store.Open(":memory:")
-	defer st.Close()
-	cfg := config.Defaults()
-	cfg.Claude.Command = "sh" // exists on every PATH
-	var m tea.Model = New(Options{Store: st, Config: cfg, ConfigPath: filepath.Join(t.TempDir(), "config.toml"),
-		Sources: func(config.Config) []sources.Instance { return nil }})
-	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
-
-	// set opens the form, writes v in the mail field and saves; it returns
-	// the form error ("" when saved).
+	m, _ := settingsModel(t)
+	key := func(s string) { m, _ = m.Update(tea.KeyPressMsg{Text: s, Code: []rune(s)[0]}) }
+	press := func(code rune, mod tea.KeyMod) tea.Cmd {
+		var cmd tea.Cmd
+		m, cmd = m.Update(tea.KeyPressMsg{Code: code, Mod: mod})
+		return cmd
+	}
+	// set types v in the edited source's "Check every" field and saves; it
+	// returns the form error ("" when saved).
 	set := func(v string) string {
 		t.Helper()
-		m, _ = m.Update(tea.KeyPressMsg{Text: "s", Code: 's'})
-		for range fMailEvery {
-			m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+		f := m.(Model).settings
+		for f.fields[f.focus].Key != "interval_minutes" {
+			press(tea.KeyTab, 0)
 		}
-		m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnd})
-		m, _ = m.Update(tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
+		press(tea.KeyEnd, 0)
+		press('u', tea.ModCtrl)
 		if v != "" {
 			m, _ = m.Update(tea.PasteMsg{Content: v})
 		}
-		var cmd tea.Cmd
-		m, cmd = m.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+		cmd := press('s', tea.ModCtrl)
 		if cmd == nil {
-			err := m.(Model).settings.err
-			m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
-			return err
+			return m.(Model).settings.err
 		}
 		m, _ = m.Update(cmd())
+		press(tea.KeyUp, 0) // back to the mail source, last in the list
+		press(tea.KeyUp, 0)
+		press(tea.KeyEnter, 0)
 		return ""
 	}
+	every := func() time.Duration { in, _ := m.(Model).inst("mail"); return in.Interval }
 
-	if m.(Model).cfg.Claude.IntervalMinutes != 30 {
-		t.Fatalf("default = %d, want 30", m.(Model).cfg.Claude.IntervalMinutes)
+	key("s")
+	key("a")
+	press(tea.KeyDown, 0)
+	press(tea.KeyDown, 0)
+	press(tea.KeyEnter, 0) // claude-mail
+	press('u', tea.ModCtrl) // the name field: "claude-mail" becomes "mail"
+	m, _ = m.Update(tea.PasteMsg{Content: "mail"})
+	f := m.(Model).settings
+	for f.fields[f.focus].Key != "command" {
+		press(tea.KeyTab, 0)
 	}
-	if err := set("15"); err != "" || m.(Model).cfg.Claude.IntervalMinutes != 15 {
-		t.Fatalf("15: err=%q got %d", err, m.(Model).cfg.Claude.IntervalMinutes)
+	press('u', tea.ModCtrl)
+	m, _ = m.Update(tea.PasteMsg{Content: "sh"}) // exists on every PATH
+	press(tea.KeyTab, 0)
+	m, _ = m.Update(tea.PasteMsg{Content: "mcp__claude_ai_Gmail__get_thread"})
+
+	if err := set("15"); err != "" || every() != 15*time.Minute {
+		t.Fatalf("15: err=%q got %v", err, every())
 	}
 	gen := m.(Model).tickGen
 	if gen == 0 {
-		t.Error("timer not restarted after the interval changed")
+		t.Error("timers not restarted after saving")
 	}
 	// A tick from the old timer is ignored: no new timer is chained from it.
 	if _, cmd := m.Update(tickMsg{gen: gen - 1, name: "mail"}); cmd != nil {
 		t.Error("stale tick acted")
 	}
-	if err := set(""); err != "" || m.(Model).cfg.Claude.IntervalMinutes != 30 {
-		t.Fatalf("empty: err=%q got %d, want 30", err, m.(Model).cfg.Claude.IntervalMinutes)
+	if err := set(""); err != "" || every() != 30*time.Minute {
+		t.Fatalf("empty: err=%q got %v, want 30m", err, every())
 	}
-	if err := set("0"); err != "" || m.(Model).cfg.Claude.IntervalMinutes != 0 {
-		t.Fatalf("0: err=%q got %d", err, m.(Model).cfg.Claude.IntervalMinutes)
+	if err := set("0"); err != "" || every() != 0 {
+		t.Fatalf("0: err=%q got %v", err, every())
 	}
 	for _, bad := range []string{"half an hour", "-5", "1.5"} {
-		if err := set(bad); !strings.Contains(err, "number of minutes") {
+		if err := set(bad); !strings.Contains(err, "whole number") {
 			t.Errorf("%q: err = %q", bad, err)
 		}
 	}
-	if m.(Model).cfg.Claude.IntervalMinutes != 0 {
+	if every() != 0 {
 		t.Error("a refused value changed the setting")
 	}
 }

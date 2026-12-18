@@ -40,7 +40,8 @@ type Options struct {
 	// Sources builds the configured sources from a config; called at start
 	// and again after the settings form saves.
 	Sources func(config.Config) []sources.Instance
-	Notice  string // shown in the footer until the first key press
+	Env     sources.Env // what building a source needs (the settings form checks them)
+	Notice  string      // shown in the footer until the first key press
 	// Ctx is cancelled when docket quits: running syncs (and the claude
 	// process) stop. Jobs counts them so main can wait for that.
 	Ctx       context.Context
@@ -94,15 +95,15 @@ type (
 		syncs map[string]store.SyncState
 		err   error
 	}
-	syncDoneMsg   sync.Result
-	refreshMsg    struct{ all bool }
-	clockMsg      time.Time
-	tickMsg       struct {
+	syncDoneMsg sync.Result
+	refreshMsg  struct{ all bool }
+	clockMsg    time.Time
+	tickMsg     struct {
 		gen  int
 		name string // the instance to refresh
 	}
-	flashMsg      string // a failure to show in the footer
-	dismissMsg    struct {
+	flashMsg   string // a failure to show in the footer
+	dismissMsg struct {
 		title string
 		undo  bool
 		mail  bool
@@ -347,7 +348,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.settings.err = msg.err.Error()
 			return m, nil
 		}
-		m.cfg, m.srcs, m.settings = msg.cfg, m.opts.Sources(msg.cfg), nil
+		m.cfg, m.srcs = msg.cfg, m.opts.Sources(msg.cfg)
+		m.settings.screen, m.settings.sel = scrList, 0 // back to the list, to add or edit more
 		m.st = newStyles(m.dark, names(m.srcs))
 		m.flash, m.flashErr = "Settings saved.", false
 		m.tickGen++ // timers start over with the new sources and intervals
@@ -468,7 +470,7 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case key.Matches(msg, keys.Help):
 		m.showHelp = true
 	case key.Matches(msg, keys.Settings):
-		m.settings = newSettings(m.cfg)
+		m.settings = newSettings()
 		return m, nil
 	case key.Matches(msg, keys.Day):
 		m.setView(dayView)

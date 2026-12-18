@@ -27,9 +27,9 @@ func newPalette(isDark bool) palette {
 		selBg:  ld(c("#f3f3f3"), c("#1f1f21")), // selected row
 		accent: c("#e93f40"),                   // active view, today, errors
 		sources: []color.Color{
-			c("#4169e2"), // blue
-			c("#8b5bd6"), // purple
-			c("#e49024"), // orange
+			c("#4169e2"),                   // blue
+			c("#8b5bd6"),                   // purple
+			c("#e49024"),                   // orange
 			ld(c("#1f8a4c"), c("#3fbf74")), // green
 			ld(c("#0e7c86"), c("#2fb5c0")), // teal
 			ld(c("#c2337a"), c("#e86aa6")), // pink

@@ -3,8 +3,6 @@ package ui
 import (
 	"fmt"
 	"os"
-	"os/exec"
-	"strconv"
 	"strings"
 
 	"charm.land/bubbles/v2/textinput"
@@ -12,35 +10,39 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"docket/internal/config"
+	"docket/internal/sources"
 )
 
-// Settings form fields, in display order.
+// The settings form has three screens: the list of sources, the list of
+// types (to add one), and one source's fields.
+type settingsScreen int
+
 const (
-	fJiraURL = iota
-	fJiraEmail
-	fJiraToken
-	fClaudeCmd
-	fMailEvery
-	fHideStatuses
+	scrList settingsScreen = iota
+	scrTypes
+	scrEdit
 )
 
-var fieldLabels = []string{"Jira URL", "Jira email", "Jira token", "Claude command", "Check mail (min)", "Hide Jira"}
-
-// fieldHelp explains the focused field, under the form.
-var fieldHelp = []string{
-	"Your Jira Cloud address. Leave it empty to turn Jira off.",
-	"The email you sign in to Atlassian with.",
-	"A classic API token: id.atlassian.com → Security → Create API token (not \"with scopes\"). It is kept in your OS keyring, not in the config file.",
-	"How to start Claude, used to find tasks in your mail. Shell aliases don't work here: write what the alias runs, e.g. CLAUDE_CONFIG_DIR=$HOME/.claude-alt claude",
-	"How often Claude checks your unread mail, in minutes. Leave it empty for every 30 minutes; 0 checks only when you press R.",
-	"Jira statuses to hide, separated by commas, e.g. Done, Won't Do. The \"Hide finished Jira\" filter hides them; it is on when docket starts and f turns it off.",
-}
+// The edit screen's first rows, before the type's own fields.
+var (
+	nameField  = sources.Field{Key: "_name", Label: "Name", Help: "How docket refers to this source: lower-case letters, digits, - or _. It keys the source's items and secrets, so it can't change later."}
+	labelField = sources.Field{Key: "_label", Label: "Label", Help: "Shown next to its items and in the tabs' source column."}
+)
 
 type settingsForm struct {
+	screen   settingsScreen
+	sel      int  // row in the list or type screen
+	deleting bool // the list asks to confirm deleting the selected source
+	err      string
+	saving   bool
+
+	// Edit screen.
+	isNew  bool
+	src    config.Source
+	typ    sources.Type
+	fields []sources.Field
 	inputs []textinput.Model
 	focus  int
-	err    string
-	saving bool
 }
 
 type settingsSavedMsg struct {
@@ -48,25 +50,42 @@ type settingsSavedMsg struct {
 	err error
 }
 
-func newSettings(cfg config.Config) *settingsForm {
-	f := &settingsForm{inputs: make([]textinput.Model, len(fieldLabels))}
-	values := []string{cfg.Jira.BaseURL, cfg.Jira.Email, "", cfg.Claude.Command, strconv.Itoa(cfg.Claude.IntervalMinutes), strings.Join(cfg.Jira.HideStatuses, ", ")}
-	placeholders := []string{"https://yourcompany.atlassian.net", "you@company.com", "paste your Atlassian API token", "claude",
-		fmt.Sprintf("%d (every half hour)", config.DefaultMailInterval), "Done"}
-	if cfg.Jira.APIToken != "" {
-		placeholders[fJiraToken] = "saved (leave empty to keep it)"
+func newSettings() *settingsForm { return &settingsForm{} }
+
+// edit opens the edit screen for src (isNew: not in the config yet).
+func (f *settingsForm) edit(src config.Source, isNew bool) tea.Cmd {
+	t, _ := sources.TypeNamed(src.Type)
+	f.screen, f.isNew, f.src, f.typ, f.err, f.focus = scrEdit, isNew, src, t, "", 0
+	f.fields = []sources.Field{labelField}
+	if isNew {
+		f.fields = append([]sources.Field{nameField}, f.fields...)
 	}
-	for i := range f.inputs {
+	f.fields = append(f.fields, t.Fields...)
+	set := t.WithDefaults(src.Values)
+	f.inputs = make([]textinput.Model, len(f.fields))
+	for i, fd := range f.fields {
 		in := textinput.New()
 		in.Prompt = ""
-		in.SetValue(values[i])
-		in.Placeholder = placeholders[i]
 		in.SetWidth(64)
+		in.Placeholder = fd.Placeholder
+		switch fd.Key {
+		case "_name":
+			in.SetValue(src.Name)
+		case "_label":
+			in.SetValue(src.Label)
+			in.Placeholder = t.Label
+		default:
+			in.SetValue(fd.Format(set))
+		}
+		if fd.Kind == sources.Secret {
+			in.EchoMode = textinput.EchoPassword
+			if v, _ := config.Secret(src.Name, fd); v != "" && !isNew {
+				in.Placeholder = "saved (leave empty to keep it)"
+			}
+		}
 		f.inputs[i] = in
 	}
-	f.inputs[fJiraToken].EchoMode = textinput.EchoPassword
-	f.inputs[0].Focus()
-	return f
+	return f.inputs[0].Focus()
 }
 
 func (m Model) settingsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -75,15 +94,54 @@ func (m Model) settingsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	f.err = ""
-	switch msg.String() {
+	k := msg.String()
+	switch f.screen {
+	case scrList:
+		n := len(m.cfg.Sources) + 1 // the sources, then "Add a source"
+		switch {
+		case f.deleting:
+			f.deleting = false
+			if k == "y" {
+				return m, m.deleteSource(m.cfg.Sources[f.sel])
+			}
+		case k == "esc":
+			m.settings = nil
+		case k == "down" || k == "j" || k == "tab":
+			f.sel = (f.sel + 1) % n
+		case k == "up" || k == "k" || k == "shift+tab":
+			f.sel = (f.sel + n - 1) % n
+		case k == "a" || (k == "enter" && f.sel == n-1):
+			f.screen, f.sel = scrTypes, 0
+		case k == "enter":
+			return m, f.edit(m.cfg.Sources[f.sel], false)
+		case (k == "x" || k == "delete") && f.sel < n-1:
+			f.deleting = true
+		}
+		return m, nil
+	case scrTypes:
+		n := len(sources.Types)
+		switch k {
+		case "esc":
+			f.screen, f.sel = scrList, len(m.cfg.Sources)
+		case "down", "j", "tab":
+			f.sel = (f.sel + 1) % n
+		case "up", "k", "shift+tab":
+			f.sel = (f.sel + n - 1) % n
+		case "enter":
+			t := sources.Types[f.sel]
+			return m, f.edit(config.Source{Name: m.freeName(t.Name), Type: t.Name, Values: sources.Settings{}}, true)
+		}
+		return m, nil
+	}
+	switch k {
 	case "esc":
-		m.settings = nil
+		f.screen, f.sel = scrList, 0
 		return m, nil
 	case "ctrl+s":
-		return m, m.saveSettings()
+		return m, m.saveSource()
 	case "enter":
 		if f.focus == len(f.inputs)-1 {
-			return m, m.saveSettings()
+			return m, m.saveSource()
 		}
 		return m, f.setFocus(f.focus + 1)
 	case "tab", "down":
@@ -96,64 +154,94 @@ func (m Model) settingsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
+// freeName is base, or base-2, base-3… if a source already has that name.
+func (m Model) freeName(base string) string {
+	name := base
+	for i := 2; ; i++ {
+		if _, at := m.cfg.Find(name); at < 0 {
+			return name
+		}
+		name = fmt.Sprintf("%s-%d", base, i)
+	}
+}
+
 func (f *settingsForm) setFocus(i int) tea.Cmd {
 	f.inputs[f.focus].Blur()
 	f.focus = (i + len(f.inputs)) % len(f.inputs)
 	return f.inputs[f.focus].Focus()
 }
 
-// saveSettings validates the form and, if it is valid, stores the token in
-// the keyring and rewrites config.toml in the background.
-func (m Model) saveSettings() tea.Cmd {
+// saveSource checks the edited source by building it, then stores its new
+// secrets in the keyring and rewrites config.toml in the background.
+func (m Model) saveSource() tea.Cmd {
 	f := m.settings
-	val := func(i int) string { return strings.TrimSpace(f.inputs[i].Value()) }
-
-	cfg := m.cfg
-	cfg.Jira.BaseURL = strings.TrimRight(val(fJiraURL), "/")
-	cfg.Jira.Email = val(fJiraEmail)
-	cfg.Claude.Command = val(fClaudeCmd)
-	cfg.Claude.IntervalMinutes = config.DefaultMailInterval
-	if v := val(fMailEvery); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 0 {
-			f.err = "Check mail: write a number of minutes, like 30, or 0 to check only when you press R."
+	src := f.src
+	src.Values = sources.Settings{}
+	for k, v := range f.src.Values { // keys the form doesn't show stay
+		src.Values[k] = v
+	}
+	secrets := map[string]string{}
+	for i, fd := range f.fields {
+		typed := strings.TrimSpace(f.inputs[i].Value())
+		switch {
+		case fd.Key == "_name":
+			src.Name = typed
+		case fd.Key == "_label":
+			src.Label = typed
+		case fd.Kind == sources.Secret:
+			if typed != "" {
+				secrets[fd.Key] = typed
+			}
+		default:
+			v, err := fd.Parse(typed)
+			if err != nil {
+				f.err = err.Error()
+				return nil
+			}
+			src.Values[fd.Key] = v
+		}
+	}
+	if f.isNew {
+		if err := m.cfg.CheckName(src.Name); err != nil {
+			f.err = err.Error()
 			return nil
 		}
-		cfg.Claude.IntervalMinutes = n
 	}
-	cfg.Jira.HideStatuses = []string{}
-	for _, s := range strings.Split(val(fHideStatuses), ",") {
-		if s = strings.TrimSpace(s); s != "" {
-			cfg.Jira.HideStatuses = append(cfg.Jira.HideStatuses, s)
-		}
-	}
-	token := val(fJiraToken)
-	if token != "" {
-		cfg.Jira.APIToken = token
-	}
-	if err := cfg.Validate(); err != nil {
+	if _, err := src.Instance(m.opts.Env, secrets); err != nil {
 		f.err = err.Error()
 		return nil
 	}
-	if _, prog, _ := cfg.Claude.Split(); prog != "" { // Validate above reported other problems
-		if _, err := exec.LookPath(prog); err != nil {
-			f.err = fmt.Sprintf("Claude command: can't find the program %q. Check the spelling, or use its full path.", prog)
-			return nil
-		}
-	}
 
+	cfg := config.Config{Sources: append([]config.Source(nil), m.cfg.Sources...)}
+	if _, i := cfg.Find(src.Name); i >= 0 {
+		cfg.Sources[i] = src
+	} else {
+		cfg.Sources = append(cfg.Sources, src)
+	}
 	f.saving = true
 	path := m.opts.ConfigPath
 	return func() tea.Msg {
-		if token != "" {
-			if err := config.SetJiraToken(token); err != nil {
-				return settingsSavedMsg{err: fmt.Errorf("save token to keyring: %w", err)}
-			}
-			// JIRA_API_TOKEN, if set, still wins: reflect what will be used.
-			if tok, err := config.JiraToken(); err == nil {
-				cfg.Jira.APIToken = tok
+		for k, v := range secrets {
+			if err := config.SetSecret(src.Name, k, v); err != nil {
+				return settingsSavedMsg{err: fmt.Errorf("save %s to the keyring: %w", k, err)}
 			}
 		}
+		return settingsSavedMsg{cfg: cfg, err: config.Save(path, cfg)}
+	}
+}
+
+// deleteSource removes src from the config and its secrets from the keyring.
+func (m Model) deleteSource(src config.Source) tea.Cmd {
+	cfg := config.Config{}
+	for _, s := range m.cfg.Sources {
+		if s.Name != src.Name {
+			cfg.Sources = append(cfg.Sources, s)
+		}
+	}
+	m.settings.saving = true
+	path := m.opts.ConfigPath
+	return func() tea.Msg {
+		config.DeleteSecrets(src)
 		return settingsSavedMsg{cfg: cfg, err: config.Save(path, cfg)}
 	}
 }
@@ -161,21 +249,54 @@ func (m Model) saveSettings() tea.Cmd {
 func (m Model) settingsView(h int) string {
 	f := m.settings
 	const textW = 80
-	lines := []string{
-		m.st.title.Render("Settings"),
-		m.st.muted.Render("Saved in " + tildePath(m.opts.ConfigPath) + ". Other options are in that file."),
-		"",
-	}
-	for i, in := range f.inputs {
-		label := m.st.muted
-		if i == f.focus {
-			label = m.st.active
+	var lines []string
+	switch f.screen {
+	case scrList:
+		lines = []string{m.st.title.Render("Sources"), m.st.muted.Render("Saved in " + tildePath(m.opts.ConfigPath) + "."), ""}
+		for i, s := range m.cfg.Sources {
+			t, _ := sources.TypeNamed(s.Type)
+			row := fit(cmpOr(s.Label, t.Label), 18) + m.st.muted.Render(fit(s.Type, 14)+s.Name)
+			lines = append(lines, m.settingsRow(i == f.sel, m.st.src(s.Name).Render("● ")+row))
 		}
-		lines = append(lines, label.Render(fmt.Sprintf("%-16s", fieldLabels[i]))+in.View())
-	}
-	lines = append(lines, "", m.st.soft.Width(textW).Render(fieldHelp[f.focus]))
-	if f.focus == fJiraToken && os.Getenv("JIRA_API_TOKEN") != "" {
-		lines = append(lines, m.st.err.Render("JIRA_API_TOKEN is set in your environment and is used instead."))
+		lines = append(lines, m.settingsRow(f.sel == len(m.cfg.Sources), m.st.soft.Render("+ Add a source")))
+		hint := m.hint("enter", "edit") + "  " + m.hint("a", "add") + "  " + m.hint("x", "delete") + "  " + m.hint("esc", "close")
+		if f.deleting {
+			s := m.cfg.Sources[f.sel]
+			t, _ := sources.TypeNamed(s.Type)
+			hint = m.st.err.Render("Delete "+cmpOr(s.Label, t.Label)+" ("+s.Name+") and its saved token? ") + m.hint("y", "delete") + "  " + m.hint("any key", "keep")
+		}
+		lines = append(lines, "", hint)
+	case scrTypes:
+		lines = []string{m.st.title.Render("Add a source"), m.st.muted.Render("What kind of source?"), ""}
+		for i, t := range sources.Types {
+			lines = append(lines, m.settingsRow(i == f.sel, fit(t.Label, 10)+m.st.muted.Render(fit(t.Name, 13)+t.About)))
+		}
+		lines = append(lines, "", m.hint("enter", "choose")+"  "+m.hint("esc", "back"))
+	default:
+		title := cmpOr(f.src.Label, f.typ.Label)
+		if f.isNew {
+			title = "New " + f.typ.Label + " source"
+		}
+		lines = []string{m.st.title.Render(title), m.st.muted.Render(f.typ.Name + ": " + f.typ.About), ""}
+		for i, in := range f.inputs {
+			label := m.st.muted
+			if i == f.focus {
+				label = m.st.active
+			}
+			req := " "
+			if f.fields[i].Required {
+				req = "*"
+			}
+			lines = append(lines, label.Render(fmt.Sprintf("%-18s", f.fields[i].Label+req))+in.View())
+		}
+		fd := f.fields[f.focus]
+		lines = append(lines, "", m.st.soft.Width(textW).Render(fd.Help))
+		if fd.Kind == sources.Secret {
+			if v := config.SecretFromEnv(f.src.Name, fd); v != "" {
+				lines = append(lines, m.st.err.Render(v+" is set in your environment and is used instead."))
+			}
+		}
+		lines = append(lines, "", m.hint("tab", "next field")+"  "+m.hint("ctrl+u", "clear field")+"  "+m.hint("ctrl+s", "save")+"  "+m.hint("esc", "back"))
 	}
 	switch {
 	case f.saving:
@@ -183,9 +304,16 @@ func (m Model) settingsView(h int) string {
 	case f.err != "":
 		lines = append(lines, "", m.st.err.Width(textW).Render(f.err))
 	}
-	lines = append(lines, "", m.hint("tab", "next field")+"  "+m.hint("ctrl+u", "clear field")+"  "+m.hint("ctrl+s", "save")+"  "+m.hint("esc", "cancel"))
 	box := m.st.box.Render(strings.Join(lines, "\n"))
 	return lipgloss.Place(m.w, h, lipgloss.Center, lipgloss.Center, box)
+}
+
+// settingsRow marks the selected row of a settings list.
+func (m Model) settingsRow(sel bool, text string) string {
+	if sel {
+		return m.st.active.Render("▌") + text
+	}
+	return " " + text
 }
 
 // tildePath shows a path under $HOME as ~/….

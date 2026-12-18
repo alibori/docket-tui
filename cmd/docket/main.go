@@ -1,4 +1,5 @@
-// Command docket is a read-only terminal planner for Jira, GitHub and mail.
+// Command docket is a terminal planner: issues, code reviews and messages
+// from the sources you configure, by day, week and month.
 package main
 
 import (
@@ -56,20 +57,20 @@ func run() error {
 	if err != nil {
 		return err // unparsable file: don't let the settings form overwrite it
 	}
-	opts := ui.Options{Config: cfg, ConfigPath: cfgPath, Sources: buildSources(*demo)}
-	// Problems below are shown in the footer, not fatal, so they can be
-	// fixed from the settings form.
-	if cfg.Jira.APIToken, err = config.JiraToken(); err != nil {
-		slog.Error("keyring", "err", err)
-		opts.Notice, opts.NoticeErr = "Can't read the Jira token from your keyring: "+err.Error(), true
+	exe, err := os.Executable()
+	if err != nil {
+		slog.Error("own binary, for the Claude tool guard", "err", err)
 	}
-	if err := cfg.Validate(); err != nil {
+	env := sources.Env{Exe: exe, StateDir: config.StateDir()}
+	opts := ui.Options{Config: cfg, ConfigPath: cfgPath, Env: env, Sources: buildSources(*demo, env)}
+	// A source with a problem is left out and named in the footer, so it can
+	// be fixed from the settings form.
+	if _, err := cfg.Instances(env); err != nil && !*demo {
 		slog.Warn("config", "err", err)
 		opts.Notice, opts.NoticeErr = "Settings problem: "+strings.ReplaceAll(err.Error(), "\n", "; ")+". Press s to fix.", true
 	}
-	opts.Config = cfg
 	if created {
-		opts.Notice, opts.NoticeErr = "Welcome! Press s to connect Jira. GitHub uses your gh login.", false
+		opts.Notice, opts.NoticeErr = "Welcome! Press s to add sources (Jira, mail…). GitHub uses your gh login.", false
 	}
 
 	dbPath := ":memory:"
@@ -120,28 +121,15 @@ func run() error {
 	return err
 }
 
-// buildSources returns a function building the enabled sources from a config.
-func buildSources(demo bool) func(config.Config) []sources.Instance {
+// buildSources returns a function building the configured sources.
+func buildSources(demo bool, env sources.Env) func(config.Config) []sources.Instance {
 	return func(cfg config.Config) []sources.Instance {
 		if demo {
 			return sources.DemoInstances()
 		}
-		var srcs []sources.Instance
-		if j := cfg.Jira; j.Enabled() {
-			srcs = append(srcs, sources.Instance{Name: "jira", Label: "Jira", HideStatuses: j.HideStatuses, StatusOrder: j.StatusOrder,
-				Src: &sources.Jira{BaseURL: j.BaseURL, Email: j.Email, Token: j.APIToken, JQL: j.JQL}})
-		}
-		srcs = append(srcs, sources.Instance{Name: "github", Label: "GitHub", Src: sources.GitHub{Orgs: cfg.GitHub.Orgs}})
-		if c := cfg.Claude; c.Enabled() {
-			env, prog, err := c.Split()
-			exe, err2 := os.Executable()
-			if err == nil && err2 == nil { // else Validate's notice / the log says why
-				srcs = append(srcs, sources.Instance{Name: "mail", Label: "Mail", OnDemand: true,
-					Interval: time.Duration(c.IntervalMinutes) * time.Minute,
-					Src: sources.Claude{Program: prog, Env: env, Tools: c.AllowedTools, DraftTool: c.DraftTool, MarkReadTool: c.MarkReadTool, Dir: config.StateDir(), Guard: exe}})
-			} else if err2 != nil {
-				slog.Error("claude: cannot find own binary for the tool guard", "err", err2)
-			}
+		srcs, err := cfg.Instances(env) // the ones with problems are left out
+		if err != nil {
+			slog.Warn("sources left out", "err", err)
 		}
 		return srcs
 	}

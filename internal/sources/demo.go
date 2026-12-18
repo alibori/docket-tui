@@ -27,9 +27,9 @@ func (d Demo) Fetch(_ context.Context, _ time.Time) ([]model.Item, error) {
 	day := func(n int) *time.Time { t := today.AddDate(0, 0, n); return &t }
 	rows := []struct {
 		part, kind, title, status string
-		prio                     int
-		due                      *time.Time
-		inferred                 bool
+		prio                      int
+		due                       *time.Time
+		inferred                  bool
 	}{
 		{"issues", model.KindIssue, "Fix login redirect loop on Safari", "In Progress", 4, day(-2), false},
 		{"issues", model.KindIssue, "Export invoices as CSV", "To Do", 3, day(0), false},

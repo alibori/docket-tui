@@ -41,49 +41,72 @@ Command-line flags:
 | Cache  | `$XDG_CACHE_HOME/docket/docket.db` (default `~/.cache`)       |
 | Log    | `$XDG_STATE_HOME/docket/docket.log` (default `~/.local/state`) |
 
-The first run writes a commented config with mode 0600. Sources whose settings
-are empty are skipped.
+## Sources
 
-Press `s` in docket for the settings form: Jira URL, Jira email, Jira API token,
-the `claude` command and how often to check mail (minutes; empty = every 30,
-0 = only on `R`). Saving rewrites `config.toml` (comments are
-regenerated, hand-added ones are lost) and applies the change at once. The
-Jira token is stored in the OS keyring (GNOME Keyring / KWallet via Secret
-Service, macOS Keychain), never in the file; `JIRA_API_TOKEN` overrides it.
-Everything else is edited in the file:
+docket shows what its **sources** return. Each source has a type and a name
+you choose; you can have several of one type (two Jira sites, two mail
+accounts), and they share their tab, each row labelled with its source.
+
+| Type          | Shows                                                  | Tab    |
+| ------------- | ------------------------------------------------------ | ------ |
+| `jira`        | Jira Cloud issues matched by a JQL search              | Issues |
+| `github`      | pull requests waiting for your review, and your own    | Code   |
+| `claude-mail` | your unread mail, read by the `claude` CLI             | Inbox  |
+
+Press `s` to list, add (`a`), edit (`enter`) or delete (`x`) sources; the
+form is built from each type's settings and checks them before saving.
+Saving rewrites `config.toml` (comments are regenerated, hand-added ones are
+lost) and applies the change at once. The first run writes a commented
+config with mode 0600 and a `github` source. A source with a problem is
+left out and named in the footer.
+
+Tokens are never written to the file: they are kept in the OS keyring
+(GNOME Keyring / KWallet via Secret Service, macOS Keychain) as
+`<name>.<key>`, and `$DOCKET_<NAME>_<KEY>` overrides them (e.g.
+`DOCKET_WORK_JIRA_API_TOKEN`; `JIRA_API_TOKEN` also works for Jira). The file
+looks like this:
 
 ```toml
-[jira]
+[sources.jira]
+type = "jira"
+label = "Jira"                     # optional; shown next to its items
 base_url = "https://yourcompany.atlassian.net"
 email = "you@example.com"
 jql = "assignee = currentUser() AND statusCategory != Done ORDER BY priority DESC"
 hide_statuses = ["Done"]           # hidden by the "Hide finished" filter
 status_order = []                  # Issues tab sections first, e.g. ["To Do", "Backlog"]
 
-[github]
-orgs = []             # empty = all; token from `gh auth token` or GITHUB_TOKEN
+[sources.github]
+type = "github"
+orgs = []                          # empty = all
+api_url = ""                       # GitHub Enterprise Server API; empty = github.com
 
-[claude]
-command = "claude"    # name on $PATH or full path; may start with VAR=value
-                      # like an alias: "CLAUDE_CONFIG_DIR=$HOME/.claude-alt claude"
-allowed_tools = []    # read-only MCP tools, see below
-interval_minutes = 30 # mail check, minutes; 0 = only on R
+[sources.mail]
+type = "claude-mail"
+command = "claude"                 # name on $PATH or full path; may start with VAR=value
+                                   # like an alias: "CLAUDE_CONFIG_DIR=$HOME/.claude-alt claude"
+allowed_tools = []                 # read-only MCP tools, see below
+interval_minutes = 30              # mail check, minutes; 0 = only on R
 draft_tool = "mcp__claude_ai_Gmail__create_draft"         # for D; "" = off
 mark_read_tool = "mcp__claude_ai_Gmail__unlabel_thread"   # for I; "" = off
 ```
 
+A config from before named sources (`[jira]`, `[github]`, `[claude]`) is
+converted on the first start: the old file is kept as `config.toml.bak` and
+the Jira token moves to its new keyring entry.
+
 ## GitHub
 
-The token comes from `gh auth token` (run `gh auth login` once), falling back to
-`$GITHUB_TOKEN`. It needs read access to the repos (`repo` scope for private
+The token is the source's own (set with `s`) or else comes from `gh auth token`
+(run `gh auth login` once), falling back to `$GITHUB_TOKEN`. It needs read access to the repos (`repo` scope for private
 ones; authorise it for orgs that use SSO). docket shows:
 
-- **Review requests** (`pr_review`): open PRs where your review is requested
+- **Review requests** (kind `review`): open PRs where your review is requested
   directly (`user-review-requested:@me`), status "review requested".
-- **Your open PRs** (`pr_mine`), with CI and review state, e.g.
+- **Your open PRs** (kind `change`), with CI and review state, e.g.
   `CI ✓ · approved`, `CI ✗ · changes requested`, `draft · CI … · review pending`.
 
-`[github] orgs` limits both to some orgs or users. PRs have no due date, so they
+`orgs` limits both to some orgs or users. PRs have no due date, so they
 appear under "No due date" in the Day view.
 
 ## Jira
@@ -91,7 +114,7 @@ appear under "No due date" in the Day view.
 Press `s` and fill in your site (`https://yourcompany.atlassian.net`), your
 Atlassian email and an API token from
 <https://id.atlassian.com/manage-profile/security/api-tokens>. docket shows
-the issues matched by `[jira] jql` (default: assigned to you and not Done),
+the issues matched by its `jql` (default: assigned to you and not Done),
 with Jira's status and priority. The due date is the issue's due date or,
 if it has none, the end of its active sprint (status then ends in
 "· sprint end"). Issues with neither go under "No due date".
@@ -107,7 +130,7 @@ in headless mode (Haiku), and only ever on your **claude.ai subscription**:
 
 1. `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL` and the
    Bedrock/Vertex/Foundry switches are removed from Claude's environment (also
-   if you put them in `[claude] command`).
+   if you put them in its `command`).
 2. Before each run docket asks `claude auth status --json` (no model call) and
    refuses to run unless it reports `authMethod: claude.ai` on `firstParty`.
    This also catches keys from an `apiKeyHelper` or an `env` block in your
@@ -125,8 +148,8 @@ the list, so mail you have read disappears at the next check. `x` on a mail
 item marks it done (in docket only); `f` → Needs me hides the rest.
 
 1. Connect Gmail to Claude (the claude.ai Gmail connector). Check it is listed
-   by `claude mcp list` for the account docket runs (`[claude] command`).
-2. Put only read-only tools in `[claude] allowed_tools`, e.g.
+   by `claude mcp list` for the account docket runs (its `command`).
+2. Put only read-only tools in its `allowed_tools` (the form calls them "Read tools"), e.g.
 
    ```toml
    allowed_tools = ["mcp__claude_ai_Gmail__search_threads", "mcp__claude_ai_Gmail__get_thread"]
@@ -256,15 +279,23 @@ ones you dismissed this session, `docket --reset-dismissed` brings back all.
   concurrent syncs serialise their writes; plenty for a personal tool.
 - **`--demo`** uses an in-memory database and a fake source, so it never
   touches your real cache.
-- **Config problems don't stop docket.** An invalid value or an unreachable
-  keyring shows in the footer so it can be fixed with `s`. Only a file that
+- **Config problems don't stop docket.** A source with an invalid value or
+  an unreachable keyring is left out and named in the footer, so it can be
+  fixed with `s`; the others run. Only a file that
   isn't valid TOML stops startup, so the form never overwrites a file it
   couldn't read.
-- **Jira token in the OS keyring** (`zalando/go-keyring`, pure Go, so the binary
-  stays static). An empty token field in the form keeps the stored token.
+- **Secrets in the OS keyring** (`zalando/go-keyring`, pure Go, so the binary
+  stays static), one entry per source and field. An empty secret field in the
+  form keeps the stored one; deleting a source deletes its secrets.
+- **A registry of source types** (`internal/sources/registry.go`): each type
+  lists its settings (text, secret, list or number, with defaults and help)
+  and builds its source from them. The config file, its comments, the
+  settings form and validation all come from that list, so adding a type
+  touches nothing else. Source names key items, sync state and secrets, so
+  they can't be renamed in the form.
 - **No chat source for now.** Google Chat isn't reachable from the `claude`
   CLI (no connector), and Gmail only holds a few Chat notification emails, so
-  docket covers Jira, GitHub and mail. Add a source when a connector exists.
+  there is no chat type. Add one when a connector exists.
 - **GitHub search** uses the issue search API with advanced syntax, so several
   orgs become `(org:a OR org:b)`. Only the first 100 results per search are
   read (logged if there are more).

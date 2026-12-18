@@ -1,152 +1,379 @@
-// Package config loads and validates ~/.config/docket/config.toml.
+// Package config loads and saves ~/.config/docket/config.toml: the
+// configured sources, each a [sources.<name>] table, with their secrets in
+// the OS keyring.
 package config
 
 import (
 	"bytes"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"sort"
 	"strings"
-	"text/template"
+	"time"
 
 	"github.com/BurntSushi/toml"
 	"github.com/zalando/go-keyring"
+
+	"docket/internal/sources"
 )
 
-// DefaultMailInterval is how often (minutes) Claude checks mail unless set.
-const DefaultMailInterval = 30
-
-const DefaultJQL = "assignee = currentUser() AND statusCategory != Done ORDER BY priority DESC"
+// Source is one [sources.<name>] table.
+type Source struct {
+	Name   string // the table name: keys the source's items, sync state and secrets
+	Type   string // a sources.Types name, e.g. "jira"
+	Label  string // shown next to its items; "" = the type's label
+	Values sources.Settings
+}
 
 type Config struct {
-	Jira   Jira   `toml:"jira"`
-	GitHub GitHub `toml:"github"`
-	Claude Claude `toml:"claude"`
+	Sources []Source // in file order
 }
 
-type Jira struct {
-	BaseURL string `toml:"base_url"`
-	Email   string `toml:"email"`
-	JQL     string `toml:"jql"`
-	// HideStatuses are hidden by the "Hide finished Jira" filter (on at start).
-	HideStatuses []string `toml:"hide_statuses"`
-	// StatusOrder orders the Jira tab's status sections within a stage.
-	StatusOrder []string `toml:"status_order"`
-	// APIToken never lives in the file: it comes from JIRA_API_TOKEN or the
-	// OS keyring (see JiraToken).
-	APIToken string `toml:"-"`
+// Defaults is the config of a first run: GitHub, which needs no settings
+// when the gh CLI is logged in.
+func Defaults() Config {
+	return Config{Sources: []Source{{Name: "github", Type: "github", Values: sources.Settings{}}}}
 }
 
-// Enabled reports whether Jira is configured at all.
-func (j Jira) Enabled() bool { return j.BaseURL != "" }
-
-type GitHub struct {
-	Orgs []string `toml:"orgs"`
+// Find is the source called name, and its index (-1 if none).
+func (c Config) Find(name string) (Source, int) {
+	i := slices.IndexFunc(c.Sources, func(s Source) bool { return s.Name == name })
+	if i < 0 {
+		return Source{}, -1
+	}
+	return c.Sources[i], i
 }
 
-type Claude struct {
-	Command         string   `toml:"command"`
-	AllowedTools    []string `toml:"allowed_tools"`
-	IntervalMinutes int      `toml:"interval_minutes"`
-	DraftTool       string   `toml:"draft_tool"`
-	MarkReadTool    string   `toml:"mark_read_tool"`
+var validName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
+
+// CheckName says what is wrong with a new source name, if anything.
+func (c Config) CheckName(name string) error {
+	switch _, i := c.Find(name); {
+	case !validName.MatchString(name):
+		return errors.New("name: use lower-case letters, digits, - or _, like work-jira")
+	case i >= 0:
+		return fmt.Errorf("name: there is already a source called %s", name)
+	}
+	return nil
 }
 
-var envAssign = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
+// Instances builds every source it can; the error says what is wrong with
+// the others, which are left out.
+func (c Config) Instances(env sources.Env) ([]sources.Instance, error) {
+	var out []sources.Instance
+	var errs []error
+	for _, s := range c.Sources {
+		in, err := s.Instance(env, nil)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", s.Name, err))
+			continue
+		}
+		out = append(out, in)
+	}
+	return out, errors.Join(errs...)
+}
 
-// Split turns Command into leading VAR=value assignments and the program,
-// like a shell alias: "CLAUDE_CONFIG_DIR=$HOME/.claude-alt claude".
-// $VARS and a leading ~ are expanded; quoting is not supported.
-func (c Claude) Split() (env []string, program string, err error) {
-	for _, f := range strings.Fields(c.Command) {
-		switch {
-		case program == "" && envAssign.MatchString(f):
-			k, v, _ := strings.Cut(f, "=")
-			env = append(env, k+"="+expandPath(v))
-		case program == "":
-			program = expandPath(f)
-		default:
-			return nil, "", fmt.Errorf("Claude command %q: only NAME=value settings and one program are allowed, so remove %q", c.Command, f)
+// Instance builds this source. Secrets come from typed (form values not
+// saved yet), else the environment, else the keyring.
+func (s Source) Instance(env sources.Env, typed map[string]string) (sources.Instance, error) {
+	t, ok := sources.TypeNamed(s.Type)
+	if !ok {
+		return sources.Instance{}, fmt.Errorf("unknown type %q", s.Type)
+	}
+	set := t.WithDefaults(s.Values)
+	for _, f := range t.Fields {
+		if f.Kind == sources.Secret {
+			v := typed[f.Key]
+			if v == "" {
+				var err error
+				if v, err = Secret(s.Name, f); err != nil {
+					return sources.Instance{}, fmt.Errorf("%s: can't read the keyring: %w", f.Label, err)
+				}
+			}
+			set[f.Key] = v
+		}
+		if f.Required && f.Format(set) == "" {
+			return sources.Instance{}, fmt.Errorf("%s is required", f.Label)
 		}
 	}
-	if program == "" {
-		return nil, "", errors.New("Claude command can't be empty: use claude, or its full path")
+	src, err := t.New(set, env)
+	if err != nil {
+		return sources.Instance{}, err
 	}
-	return env, program, nil
+	return sources.Instance{
+		Name: s.Name, Label: cmpOr(s.Label, t.Label), Src: src, OnDemand: t.OnDemand,
+		Interval:     time.Duration(set.Int("interval_minutes")) * time.Minute,
+		HideStatuses: set.List("hide_statuses"), StatusOrder: set.List("status_order"),
+	}, nil
 }
 
-func expandPath(s string) string {
-	s = os.ExpandEnv(s)
-	if s == "~" || strings.HasPrefix(s, "~/") {
-		home, _ := os.UserHomeDir()
-		s = home + s[1:]
+func cmpOr(a, b string) string {
+	if a != "" {
+		return a
 	}
-	return s
+	return b
 }
 
-// Enabled reports whether the Claude source has any tools to work with.
-func (c Claude) Enabled() bool { return len(c.AllowedTools) > 0 }
+// ---- secrets ----
 
-// Defaults is the config used for anything the file does not set.
-func Defaults() Config {
-	return Config{
-		Jira:   Jira{JQL: DefaultJQL, HideStatuses: []string{"Done"}, StatusOrder: []string{}},
-		GitHub: GitHub{Orgs: []string{}},
-		Claude: Claude{Command: "claude", AllowedTools: []string{}, IntervalMinutes: DefaultMailInterval, DraftTool: DefaultDraftTool, MarkReadTool: DefaultMarkReadTool},
+const keyringService = "docket"
+
+// Secret is source name's secret field f: $DOCKET_<NAME>_<KEY>, else f.Env,
+// else the OS keyring, else "". The error is only for an unreachable keyring.
+func Secret(name string, f sources.Field) (string, error) {
+	if v := os.Getenv(secretEnv(name, f.Key)); v != "" {
+		return v, nil
+	}
+	if f.Env != "" {
+		if v := os.Getenv(f.Env); v != "" {
+			return v, nil
+		}
+	}
+	v, err := keyring.Get(keyringService, name+"."+f.Key)
+	if errors.Is(err, keyring.ErrNotFound) {
+		return "", nil
+	}
+	return v, err
+}
+
+// SecretFromEnv names the variable that overrides source name's secret f,
+// if one is set.
+func SecretFromEnv(name string, f sources.Field) string {
+	for _, v := range []string{secretEnv(name, f.Key), f.Env} {
+		if v != "" && os.Getenv(v) != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func secretEnv(name, key string) string {
+	return "DOCKET_" + strings.ToUpper(strings.NewReplacer("-", "_").Replace(name+"_"+key))
+}
+
+// SetSecret stores source name's secret key in the OS keyring.
+func SetSecret(name, key, value string) error {
+	return keyring.Set(keyringService, name+"."+key, value)
+}
+
+// DeleteSecrets removes source s's secrets from the keyring (best effort).
+func DeleteSecrets(s Source) {
+	t, _ := sources.TypeNamed(s.Type)
+	for _, f := range t.Fields {
+		if f.Kind == sources.Secret {
+			if err := keyring.Delete(keyringService, s.Name+"."+f.Key); err != nil && !errors.Is(err, keyring.ErrNotFound) {
+				slog.Warn("keyring delete", "source", s.Name, "key", f.Key, "err", err)
+			}
+		}
 	}
 }
 
-var fileTmpl = template.Must(template.New("config").Funcs(template.FuncMap{"q": quote, "list": list}).Parse(`# docket configuration. Edit here or press "s" in docket.
-# Sources with missing settings are simply skipped.
+// ---- files ----
 
-[jira]
-# Your Jira Cloud site, e.g. "https://yourcompany.atlassian.net". Empty = Jira disabled.
-base_url = {{q .Jira.BaseURL}}
-email = {{q .Jira.Email}}
-# The API token is kept in your OS keyring, not in this file: set it with "s"
-# in docket. The JIRA_API_TOKEN environment variable overrides it.
-# Create one at https://id.atlassian.com/manage-profile/security/api-tokens
-# Which issues to show. Default: assigned to me and not Done.
-jql = {{q .Jira.JQL}}
-# Statuses hidden by the "Hide finished Jira" filter, which is on when docket
-# starts (press f to turn it off). Matched by exact name, ignoring case.
-hide_statuses = {{list .Jira.HideStatuses}}
-# Order of the Jira tab's status sections. In-progress statuses always come
-# before to-do ones; within each, these come first in this order, then the
-# rest alphabetically. Exact names, ignoring case.
-status_order = {{list .Jira.StatusOrder}}
+// Dir returns $XDG_CONFIG_HOME/docket, defaulting to ~/.config/docket.
+func Dir() string { return xdg("XDG_CONFIG_HOME", ".config") }
 
-[github]
-# Token comes from "gh auth token", falling back to $GITHUB_TOKEN.
-# Only show pull requests in these orgs/users. Empty = all.
-orgs = {{list .GitHub.Orgs}}
+// StateDir returns $XDG_STATE_HOME/docket, defaulting to ~/.local/state/docket.
+func StateDir() string { return xdg("XDG_STATE_HOME", ".local/state") }
 
-[claude]
-# The claude CLI to run: a name on $PATH or a full path, optionally after
-# VAR=value assignments like a shell alias, e.g.
-# command = "CLAUDE_CONFIG_DIR=$HOME/.claude-alt claude"
-command = {{q .Claude.Command}}
-# Read-only MCP tools the claude CLI may use to read your mail.
-# Empty = mail extraction disabled. Run "claude mcp list" to see your servers.
-# Never list tools that send, reply, draft, label, delete or modify anything.
-# Example:
-# allowed_tools = [
-#   "mcp__claude_ai_Gmail__search_threads",
-#   "mcp__claude_ai_Gmail__get_thread",
-# ]
-allowed_tools = {{list .Claude.AllowedTools}}
-# Minutes between automatic mail checks (default 30). 0 = only on "R".
-interval_minutes = {{.Claude.IntervalMinutes}}
-# The only write tool docket ever gives Claude, and only when you press "D"
-# on a mail to draft a reply: it saves a Gmail draft, never sends it.
-# Empty = drafting off.
-draft_tool = {{q .Claude.DraftTool}}
-# Removes the UNREAD label when you press "I" on a mail. docket only lets it
-# run on that one thread with that one label. Empty = off.
-mark_read_tool = {{q .Claude.MarkReadTool}}
-`))
+func xdg(env, fallback string) string {
+	if d := os.Getenv(env); d != "" {
+		return filepath.Join(d, "docket")
+	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, fallback, "docket")
+}
+
+// Load reads the config at path. If the file does not exist it writes one
+// with the defaults and returns created=true. A file from before named
+// sources ([jira], [github], [claude]) is converted: the old one is kept as
+// path + ".bak" and the Jira token moves to its new keyring entry.
+func Load(path string) (cfg Config, created bool, err error) {
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		cfg = Defaults()
+		return cfg, true, Save(path, cfg)
+	}
+	var raw struct {
+		Sources              map[string]map[string]any `toml:"sources"`
+		Jira, GitHub, Claude map[string]any
+	}
+	md, err := toml.DecodeFile(path, &raw)
+	if err != nil {
+		return cfg, false, fmt.Errorf("%s: %w", path, err)
+	}
+	if raw.Sources == nil && (raw.Jira != nil || raw.GitHub != nil || raw.Claude != nil) {
+		cfg = migrate(raw.Jira, raw.GitHub, raw.Claude)
+		return cfg, false, saveMigrated(path, cfg)
+	}
+	for _, k := range md.Keys() { // file order, which md.Keys keeps
+		if len(k) != 2 || k[0] != "sources" || slices.ContainsFunc(cfg.Sources, func(s Source) bool { return s.Name == k[1] }) {
+			continue
+		}
+		vals := raw.Sources[k[1]]
+		s := Source{Name: k[1], Values: sources.Settings{}}
+		s.Type, _ = vals["type"].(string)
+		s.Label, _ = vals["label"].(string)
+		for key, v := range vals {
+			if key != "type" && key != "label" {
+				s.Values[key] = v
+			}
+		}
+		cfg.Sources = append(cfg.Sources, s)
+	}
+	return cfg, false, nil
+}
+
+// migrate converts the settings of docket before named sources.
+func migrate(jira, github, claude map[string]any) Config {
+	var cfg Config
+	pick := func(from map[string]any, keys ...string) sources.Settings {
+		s := sources.Settings{}
+		for _, k := range keys {
+			if v, ok := from[k]; ok {
+				s[k] = v
+			}
+		}
+		return s
+	}
+	if url, _ := jira["base_url"].(string); url != "" {
+		cfg.Sources = append(cfg.Sources, Source{Name: "jira", Type: "jira",
+			Values: pick(jira, "base_url", "email", "jql", "hide_statuses", "status_order")})
+	}
+	cfg.Sources = append(cfg.Sources, Source{Name: "github", Type: "github", Values: pick(github, "orgs")}) // it was always on
+	if tools, _ := claude["allowed_tools"].([]any); len(tools) > 0 {
+		cfg.Sources = append(cfg.Sources, Source{Name: "mail", Type: "claude-mail",
+			Values: pick(claude, "command", "allowed_tools", "interval_minutes", "draft_tool", "mark_read_tool")})
+	}
+	return cfg
+}
+
+func saveMigrated(path string, cfg Config) error {
+	old, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(path+".bak", old, 0o600); err != nil {
+		return err
+	}
+	if _, i := cfg.Find("jira"); i >= 0 { // the token's old keyring entry
+		tok, err := keyring.Get(keyringService, "jira-api-token")
+		if err == nil && tok != "" {
+			if err := SetSecret("jira", "api_token", tok); err != nil {
+				return fmt.Errorf("move the Jira token in the keyring: %w", err)
+			}
+		}
+	}
+	slog.Info("config: converted to named sources", "backup", path+".bak")
+	return Save(path, cfg)
+}
+
+// Save writes cfg to path (atomically, mode 0600), with comments that
+// explain every setting. Anything you added to the file by hand other than
+// settings, such as comments, is replaced.
+func Save(path string, cfg Config) error {
+	var b bytes.Buffer
+	b.WriteString(`# docket configuration. Edit here or press "s" in docket.
+#
+# Each [sources.<name>] table is one source; <name> is yours to choose (it
+# keys the source's items, so keep it once chosen). Several of one type are
+# fine, e.g. [sources.work-jira] and [sources.client-jira]. Types:
+`)
+	for _, t := range sources.Types {
+		fmt.Fprintf(&b, "#   %-12s %s\n", t.Name, t.About)
+	}
+	b.WriteString(`#
+# Tokens are never written here: they are kept in your OS keyring (set them
+# with "s"), or come from $DOCKET_<NAME>_<KEY>, e.g. DOCKET_WORK_JIRA_API_TOKEN.
+`)
+	for _, s := range cfg.Sources {
+		t, _ := sources.TypeNamed(s.Type)
+		fmt.Fprintf(&b, "\n[sources.%s]\ntype = %s\n", s.Name, quote(s.Type))
+		if s.Label != "" {
+			fmt.Fprintf(&b, "label = %s\n", quote(s.Label))
+		}
+		known := map[string]bool{}
+		for _, f := range t.Fields {
+			known[f.Key] = true
+			comment(&b, f.Help)
+			if f.Kind == sources.Secret {
+				fmt.Fprintf(&b, "# %s: kept in your OS keyring, not here.\n", f.Key)
+				continue
+			}
+			v, ok := s.Values[f.Key]
+			if !ok {
+				v, _ = f.Parse(f.Default)
+			}
+			fmt.Fprintf(&b, "%s = %s\n", f.Key, value(v))
+		}
+		var extra []string // keys the type doesn't know: kept as they were
+		for k := range s.Values {
+			if !known[k] {
+				extra = append(extra, k)
+			}
+		}
+		sort.Strings(extra)
+		for _, k := range extra {
+			fmt.Fprintf(&b, "%s = %s\n", k, value(s.Values[k]))
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".config-*.toml")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name()) // no-op after a successful rename
+	if _, err := tmp.Write(b.Bytes()); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path) // CreateTemp files are already 0600
+}
+
+// comment writes text as # lines of at most 76 columns.
+func comment(b *bytes.Buffer, text string) {
+	line := "#"
+	for _, w := range strings.Fields(text) {
+		if len(line)+1+len(w) > 76 && line != "#" {
+			b.WriteString(line + "\n")
+			line = "#"
+		}
+		line += " " + w
+	}
+	if line != "#" {
+		b.WriteString(line + "\n")
+	}
+}
+
+// value renders a setting as TOML.
+func value(v any) string {
+	switch v := v.(type) {
+	case string:
+		return quote(v)
+	case []string:
+		return list(v)
+	case []any:
+		var xs []string
+		for _, x := range v {
+			xs = append(xs, fmt.Sprint(x))
+		}
+		return list(xs)
+	case int, int64, float64, bool:
+		return fmt.Sprint(v)
+	case nil:
+		return `""`
+	}
+	return quote(fmt.Sprint(v))
+}
 
 // quote renders s as a TOML basic string.
 func quote(s string) string {
@@ -173,188 +400,4 @@ func list(xs []string) string {
 		q[i] = quote(x)
 	}
 	return "[" + strings.Join(q, ", ") + "]"
-}
-
-// Dir returns $XDG_CONFIG_HOME/docket, defaulting to ~/.config/docket.
-func Dir() string { return xdg("XDG_CONFIG_HOME", ".config") }
-
-// StateDir returns $XDG_STATE_HOME/docket, defaulting to ~/.local/state/docket.
-func StateDir() string { return xdg("XDG_STATE_HOME", ".local/state") }
-
-func xdg(env, fallback string) string {
-	if d := os.Getenv(env); d != "" {
-		return filepath.Join(d, "docket")
-	}
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, fallback, "docket")
-}
-
-// Load reads the config at path. If the file does not exist it writes one
-// with the defaults and returns created=true. It does not validate and does
-// not read the Jira token: see Validate and JiraToken.
-func Load(path string) (cfg Config, created bool, err error) {
-	cfg = Defaults()
-	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		if err := Save(path, cfg); err != nil {
-			return cfg, false, err
-		}
-		created = true
-	}
-	if _, err := toml.DecodeFile(path, &cfg); err != nil {
-		return cfg, created, fmt.Errorf("%s: %w", path, err)
-	}
-	return cfg, created, nil
-}
-
-// Save writes cfg to path (atomically, mode 0600), comments included.
-// Anything you added to the file by hand is replaced.
-func Save(path string, cfg Config) error {
-	var buf bytes.Buffer
-	if err := fileTmpl.Execute(&buf, cfg); err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".config-*.toml")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name()) // no-op after a successful rename
-	if _, err := tmp.Write(buf.Bytes()); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path) // CreateTemp files are already 0600
-}
-
-const keyringService, keyringUser = "docket", "jira-api-token"
-
-// JiraToken returns $JIRA_API_TOKEN, else the token in the OS keyring, else "".
-// The error is only for a keyring that cannot be reached.
-func JiraToken() (string, error) {
-	if tok := os.Getenv("JIRA_API_TOKEN"); tok != "" {
-		return tok, nil
-	}
-	tok, err := keyring.Get(keyringService, keyringUser)
-	if errors.Is(err, keyring.ErrNotFound) {
-		return "", nil
-	}
-	return tok, err
-}
-
-// SetJiraToken stores the token in the OS keyring.
-func SetJiraToken(tok string) error {
-	return keyring.Set(keyringService, keyringUser, tok)
-}
-
-// Words that mark a tool as able to change something. Matched against the
-// lower-cased tool name; any hit rejects the whole config.
-var writeWords = []string{
-	"send", "reply", "draft", "create", "update", "delete", "remove", "trash",
-	"label", "archive", "modify", "edit", "write", "post", "forward", "mark",
-	"move", "add", "set", "upload", "react", "schedule", "invite", "respond",
-}
-
-// githubName matches GitHub user/org logins (they go into a search query).
-var githubName = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$`)
-
-func (c Config) Validate() error {
-	var errs []error
-	if j := c.Jira; j.Enabled() {
-		if !strings.HasPrefix(j.BaseURL, "https://") {
-			errs = append(errs, errors.New("Jira URL must start with https://"))
-		}
-		if j.Email == "" || j.APIToken == "" {
-			errs = append(errs, errors.New("Jira needs your email and an API token"))
-		}
-		if strings.TrimSpace(j.JQL) == "" {
-			errs = append(errs, errors.New("jql in the [jira] section of the config file can't be empty"))
-		}
-	}
-	for _, org := range c.GitHub.Orgs {
-		if !githubName.MatchString(org) {
-			errs = append(errs, fmt.Errorf("github.orgs: %q is not a GitHub org or user name", org))
-		}
-	}
-	if _, _, err := c.Claude.Split(); err != nil {
-		errs = append(errs, err)
-	}
-	if c.Claude.IntervalMinutes < 0 {
-		errs = append(errs, errors.New("mail check interval can't be negative (0 = only when you press R)"))
-	}
-	for _, t := range c.Claude.AllowedTools {
-		if err := checkReadOnlyTool(t); err != nil {
-			errs = append(errs, err)
-		}
-	}
-	if t := c.Claude.DraftTool; t != "" {
-		if err := checkDraftTool(t); err != nil {
-			errs = append(errs, err)
-		}
-	}
-	if t := c.Claude.MarkReadTool; t != "" {
-		if err := checkMarkReadTool(t); err != nil {
-			errs = append(errs, err)
-		}
-	}
-	return errors.Join(errs...)
-}
-
-// checkReadOnlyTool is a guard, not a guarantee: it only allows MCP tools and
-// rejects names that look like they write. The prompt is read-only too.
-func checkReadOnlyTool(name string) error {
-	if !strings.HasPrefix(name, "mcp__") {
-		return fmt.Errorf("claude.allowed_tools: %q is not an MCP tool (must start with mcp__)", name)
-	}
-	if strings.ContainsAny(name, " ,()*") {
-		return fmt.Errorf("claude.allowed_tools: %q must be one exact tool name, no patterns", name)
-	}
-	// Only look at the tool part, not the server name ("mcp__<server>__<tool>").
-	tool := strings.ToLower(name[strings.LastIndex(name, "__")+2:])
-	for _, w := range writeWords {
-		if strings.Contains(tool, w) {
-			return fmt.Errorf("claude.allowed_tools: %q looks like it can modify data (%q); only read-only tools are allowed", name, w)
-		}
-	}
-	return nil
-}
-
-// DefaultDraftTool is the claude.ai Gmail connector's draft tool.
-const DefaultDraftTool = "mcp__claude_ai_Gmail__create_draft"
-
-// checkDraftTool allows one exact MCP tool whose name says it makes drafts
-// and nothing else: no send, reply, delete, update and the like.
-func checkDraftTool(name string) error {
-	if !strings.HasPrefix(name, "mcp__") || strings.ContainsAny(name, " ,()*") {
-		return fmt.Errorf("claude.draft_tool: %q must be one exact MCP tool name (mcp__…)", name)
-	}
-	tool := strings.ToLower(name[strings.LastIndex(name, "__")+2:])
-	if !strings.Contains(tool, "draft") {
-		return fmt.Errorf("claude.draft_tool: %q is not a draft tool", name)
-	}
-	for _, w := range writeWords {
-		if w != "draft" && w != "create" && strings.Contains(tool, w) {
-			return fmt.Errorf("claude.draft_tool: %q looks like it can do more than create a draft (%q)", name, w)
-		}
-	}
-	return nil
-}
-
-// DefaultMarkReadTool is the claude.ai Gmail connector's label remover.
-const DefaultMarkReadTool = "mcp__claude_ai_Gmail__unlabel_thread"
-
-// checkMarkReadTool allows one exact MCP tool that removes labels. The
-// guard also pins its input to one thread and the UNREAD label.
-func checkMarkReadTool(name string) error {
-	if !strings.HasPrefix(name, "mcp__") || strings.ContainsAny(name, " ,()*") {
-		return fmt.Errorf("claude.mark_read_tool: %q must be one exact MCP tool name (mcp__…)", name)
-	}
-	if tool := strings.ToLower(name[strings.LastIndex(name, "__")+2:]); !strings.HasPrefix(tool, "unlabel") {
-		return fmt.Errorf("claude.mark_read_tool: %q is not a tool that removes labels (unlabel_…)", name)
-	}
-	return nil
 }
