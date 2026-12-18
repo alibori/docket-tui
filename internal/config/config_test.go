@@ -9,7 +9,7 @@ import (
 
 	"github.com/zalando/go-keyring"
 
-	"docket/internal/sources"
+	"github.com/alibori/docket-tui/internal/sources"
 )
 
 func TestLoadCreatesDefaults(t *testing.T) {

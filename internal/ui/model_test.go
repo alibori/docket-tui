@@ -14,11 +14,11 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/zalando/go-keyring"
 
-	"docket/internal/config"
-	"docket/internal/model"
-	"docket/internal/sources"
-	"docket/internal/store"
-	"docket/internal/sync"
+	"github.com/alibori/docket-tui/internal/config"
+	"github.com/alibori/docket-tui/internal/model"
+	"github.com/alibori/docket-tui/internal/sources"
+	"github.com/alibori/docket-tui/internal/store"
+	"github.com/alibori/docket-tui/internal/sync"
 )
 
 // Drives the model through every keybinding on demo data and checks each

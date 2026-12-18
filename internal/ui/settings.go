@@ -9,8 +9,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
-	"docket/internal/config"
-	"docket/internal/sources"
+	"github.com/alibori/docket-tui/internal/config"
+	"github.com/alibori/docket-tui/internal/sources"
 )
 
 // The settings form has three screens: the list of sources, the list of

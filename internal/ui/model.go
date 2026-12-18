@@ -18,11 +18,11 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"docket/internal/config"
-	"docket/internal/model"
-	"docket/internal/sources"
-	"docket/internal/store"
-	"docket/internal/sync"
+	"github.com/alibori/docket-tui/internal/config"
+	"github.com/alibori/docket-tui/internal/model"
+	"github.com/alibori/docket-tui/internal/sources"
+	"github.com/alibori/docket-tui/internal/store"
+	"github.com/alibori/docket-tui/internal/sync"
 )
 
 type viewKind int

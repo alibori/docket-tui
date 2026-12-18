@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"docket/internal/model"
+	"github.com/alibori/docket-tui/internal/model"
 )
 
 // outer wraps an answer like `claude -p --output-format json` does.

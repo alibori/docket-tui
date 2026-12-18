@@ -6,7 +6,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
-	"docket/internal/model"
+	"github.com/alibori/docket-tui/internal/model"
 )
 
 // weekColumns returns the visible items due on each day, Monday first.

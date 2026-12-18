@@ -8,9 +8,9 @@ import (
 	"log/slog"
 	"time"
 
-	"docket/internal/model"
-	"docket/internal/sources"
-	"docket/internal/store"
+	"github.com/alibori/docket-tui/internal/model"
+	"github.com/alibori/docket-tui/internal/sources"
+	"github.com/alibori/docket-tui/internal/store"
 )
 
 type Result struct {

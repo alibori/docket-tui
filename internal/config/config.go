@@ -19,7 +19,7 @@ import (
 	"github.com/BurntSushi/toml"
 	"github.com/zalando/go-keyring"
 
-	"docket/internal/sources"
+	"github.com/alibori/docket-tui/internal/sources"
 )
 
 // Source is one [sources.<name>] table.

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"docket/internal/model"
+	"github.com/alibori/docket-tui/internal/model"
 )
 
 // Jira lists the issues matched by JQL (default: assigned to me, not Done)

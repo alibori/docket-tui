@@ -12,7 +12,7 @@ linters:
         - (*database/sql.Rows).Close
         - (*database/sql.Stmt).Close
         - (*database/sql.Tx).Rollback
-        - (*docket/internal/store.Store).Close
+        - (*github.com/alibori/docket-tui/internal/store.Store).Close
         - os.Remove
         - fmt.Fprintln
         - fmt.Fprintf

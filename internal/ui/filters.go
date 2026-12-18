@@ -6,8 +6,8 @@ import (
 
 	"charm.land/lipgloss/v2"
 
-	"docket/internal/model"
-	"docket/internal/sources"
+	"github.com/alibori/docket-tui/internal/model"
+	"github.com/alibori/docket-tui/internal/sources"
 )
 
 // preset is a predefined filter; the ones that are on must all pass.

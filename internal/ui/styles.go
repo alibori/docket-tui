@@ -5,7 +5,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
-	"docket/internal/model"
+	"github.com/alibori/docket-tui/internal/model"
 )
 
 // palette holds docket's colours (light, dark). The terminal's own

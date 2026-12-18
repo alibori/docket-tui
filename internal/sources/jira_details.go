@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"docket/internal/model"
+	"github.com/alibori/docket-tui/internal/model"
 )
 
 const jiraShownComments = 3

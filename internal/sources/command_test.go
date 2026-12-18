@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"docket/internal/model"
+	"github.com/alibori/docket-tui/internal/model"
 )
 
 func TestParseCommand(t *testing.T) {

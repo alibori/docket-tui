@@ -4,7 +4,7 @@ import (
 	"strings"
 	"time"
 
-	"docket/internal/model"
+	"github.com/alibori/docket-tui/internal/model"
 )
 
 type section struct {

@@ -19,6 +19,12 @@ your sources, with two exceptions on mail, each only when you press its key:
 Needs Go 1.27+.
 
 ```sh
+CGO_ENABLED=0 go install github.com/alibori/docket-tui/cmd/docket@latest
+```
+
+From a clone:
+
+```sh
 make install      # static binary in ~/go/bin/docket, then run `docket` (or `docket --demo`)
 make build        # static binary in bin/docket (CGO_ENABLED=0)
 make demo         # try it with made-up items (uses an in-memory cache)
@@ -436,4 +442,7 @@ ones you dismissed this session, `docket --reset-dismissed` brings back all.
   whole group (claude, its MCP servers and hooks) is killed, and docket waits
   up to 3 s for that before exiting. Otherwise a check in progress would run
   on, up to 3 minutes, after docket had closed.
-- **Module path** is plain `docket`; change it if you publish the repo.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

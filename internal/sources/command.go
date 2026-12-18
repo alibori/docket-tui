@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"docket/internal/model"
+	"github.com/alibori/docket-tui/internal/model"
 )
 
 // Command is a source made of any program that prints its items as JSON:

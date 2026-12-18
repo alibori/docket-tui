@@ -13,7 +13,7 @@ import (
 	"github.com/google/go-github/v93/github"
 	"golang.org/x/sync/errgroup"
 
-	"docket/internal/model"
+	"github.com/alibori/docket-tui/internal/model"
 )
 
 // GitHub lists open pull requests waiting for my review and my own open

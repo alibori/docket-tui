@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"docket/internal/model"
+	"github.com/alibori/docket-tui/internal/model"
 )
 
 // fakeGitHub serves testdata/github/<path with / replaced by _>.json and

@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"docket/internal/model"
+	"github.com/alibori/docket-tui/internal/model"
 )
 
 // claudePrompt asks for every unread inbox thread since a timestamp

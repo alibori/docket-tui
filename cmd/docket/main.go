@@ -15,11 +15,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"docket/internal/config"
-	"docket/internal/sources"
-	"docket/internal/store"
-	docketsync "docket/internal/sync"
-	"docket/internal/ui"
+	"github.com/alibori/docket-tui/internal/config"
+	"github.com/alibori/docket-tui/internal/sources"
+	"github.com/alibori/docket-tui/internal/store"
+	docketsync "github.com/alibori/docket-tui/internal/sync"
+	"github.com/alibori/docket-tui/internal/ui"
 )
 
 func main() {

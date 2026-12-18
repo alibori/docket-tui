@@ -5,7 +5,7 @@ import (
 	"context"
 	"time"
 
-	"docket/internal/model"
+	"github.com/alibori/docket-tui/internal/model"
 )
 
 // Source fetches the current items of one backend. Item IDs are the

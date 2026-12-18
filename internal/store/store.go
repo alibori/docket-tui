@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"docket/internal/model"
+	"github.com/alibori/docket-tui/internal/model"
 
 	_ "modernc.org/sqlite"
 )

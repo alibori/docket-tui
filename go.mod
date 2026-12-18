@@ -1,4 +1,4 @@
-module docket
+module github.com/alibori/docket-tui
 
 go 1.27.5
 

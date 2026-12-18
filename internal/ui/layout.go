@@ -7,8 +7,8 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"docket/internal/model"
-	"docket/internal/sources"
+	"github.com/alibori/docket-tui/internal/model"
+	"github.com/alibori/docket-tui/internal/sources"
 )
 
 const (

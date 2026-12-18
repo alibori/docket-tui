@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"docket/internal/model"
+	"github.com/alibori/docket-tui/internal/model"
 )
 
 // readPrompt and markReadPrompt ask for exactly one tool call: %[1]s the

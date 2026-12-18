@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"docket/internal/model"
+	"github.com/alibori/docket-tui/internal/model"
 )
 
 // Demo returns made-up items around today, for `docket --demo`: run one

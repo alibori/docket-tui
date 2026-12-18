@@ -7,8 +7,8 @@ import (
 
 	"charm.land/lipgloss/v2"
 
-	"docket/internal/model"
-	"docket/internal/sources"
+	"github.com/alibori/docket-tui/internal/model"
+	"github.com/alibori/docket-tui/internal/sources"
 )
 
 // detailLines describes an item in w columns; used by the right panel and
