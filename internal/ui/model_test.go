@@ -983,3 +983,39 @@ func TestDismissedPopup(t *testing.T) {
 		t.Errorf("store has %d items, want all 14 back", len(items))
 	}
 }
+
+// Left open overnight, the Day view of today moves on to the new today.
+func TestMidnight(t *testing.T) {
+	st, _ := store.Open(":memory:")
+	defer st.Close()
+	m := New(Options{Store: st, Config: config.Defaults(),
+		Sources: func(config.Config) ([]sources.Instance, error) { return sources.DemoInstances(), nil }})
+	day := time.Date(2026, 12, 18, 23, 59, 59, 0, time.Local)
+	m.now, m.cursor = day, model.StartOfDay(day)
+	next, _ := m.Update(clockMsg(day.Add(2 * time.Second)))
+	if got := next.(Model).cursor; !got.Equal(model.StartOfDay(day.AddDate(0, 0, 1))) {
+		t.Errorf("cursor %v, want the new day", got)
+	}
+	m.cursor = model.StartOfDay(day.AddDate(0, 0, -3)) // looking at another day: stays there
+	next, _ = m.Update(clockMsg(day.Add(2 * time.Second)))
+	if got := next.(Model).cursor; !got.Equal(m.cursor) {
+		t.Errorf("cursor moved to %v", got)
+	}
+}
+
+// At the 60×15 minimum a six-week month still shows its last week.
+func TestMonthShortTerminal(t *testing.T) {
+	st, _ := store.Open(":memory:")
+	defer st.Close()
+	m := New(Options{Store: st, Config: config.Defaults(),
+		Sources: func(config.Config) ([]sources.Instance, error) { return sources.DemoInstances(), nil }})
+	m.view, m.cursor = monthView, time.Date(2026, 8, 31, 0, 0, 0, 0, time.Local) // Mon 27 Jul to Sun 6 Sep
+	next, _ := m.Update(tea.WindowSizeMsg{Width: 60, Height: 15})
+	lines := strings.Split(ansi.Strip(next.(Model).View().Content), "\n")
+	has := func(a, b string) bool {
+		return slices.ContainsFunc(lines, func(l string) bool { return strings.Contains(l, a) && strings.Contains(l, b) })
+	}
+	if !has("24", "30") || !has("31", " 6") {
+		t.Errorf("last weeks missing:\n%s", strings.Join(lines, "\n"))
+	}
+}

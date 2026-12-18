@@ -18,7 +18,9 @@ func (m Model) monthView(w, h int) string {
 	for d := gridStart; d.Before(first.AddDate(0, 1, 0)); d = d.AddDate(0, 0, 7) {
 		weeks++
 	}
-	cellH := max(2, min(4, (h-2)/weeks))
+	// 1 row (the day number alone) on short terminals, so every week fits:
+	// 6 weeks + the header need 8 rows, which the 60×15 minimum leaves.
+	cellH := max(1, min(4, (h-2)/weeks))
 
 	byDay := map[string][]model.Item{}
 	for _, it := range m.visible() {
@@ -35,10 +37,10 @@ func (m Model) monthView(w, h int) string {
 	}
 	rows := []string{"", lipgloss.JoinHorizontal(lipgloss.Top, head...)}
 
-	for w := range weeks {
+	for wk := range weeks {
 		var cells []string
 		for i := range 7 {
-			day := gridStart.AddDate(0, 0, w*7+i)
+			day := gridStart.AddDate(0, 0, wk*7+i)
 			num := fmt.Sprintf("%2d", day.Day())
 			switch {
 			case model.SameDay(day, m.cursor):
@@ -65,6 +67,8 @@ func (m Model) dayCell(items []model.Item, w, rows int) []string {
 	sortItems(items)
 	line := func(it model.Item) string { return m.st.marker(it) + m.st.soft.Render(fit(it.Title, w-1)) }
 	switch n := len(items); {
+	case rows <= 0:
+		return nil
 	case n <= rows:
 		var out []string
 		for _, it := range items {

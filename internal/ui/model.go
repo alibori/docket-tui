@@ -338,7 +338,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			slog.Error("load cache", "err", msg.err)
 			m.flash, m.flashErr = "cache error: "+msg.err.Error(), true
 		}
-		m.items, m.syncs, m.now = msg.items, msg.syncs, time.Now()
+		m.items, m.syncs = msg.items, msg.syncs
+		m.setNow(time.Now())
 		m.clampSel()
 		if m.mode == modeDetail { // an item left (x, I): the popup moves on to the next
 			return m, m.showDetail(false)
@@ -356,7 +357,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Batch(m.refreshOne(in), m.tick(in))
 	case clockMsg:
-		m.now = time.Time(msg)
+		m.setNow(time.Time(msg))
 		return m, clock()
 	case flashMsg:
 		m.flash, m.flashErr = string(msg), true
@@ -749,6 +750,15 @@ func (m *Model) showDetail(fetch bool) tea.Cmd {
 		return nil
 	}
 	return m.loadDetails(it)
+}
+
+// setNow moves the clock to t. A cursor on today follows it past
+// midnight, so docket left open overnight shows the new day.
+func (m *Model) setNow(t time.Time) {
+	if !model.SameDay(m.now, t) && m.cursor.Equal(model.StartOfDay(m.now)) {
+		m.cursor = model.StartOfDay(t)
+	}
+	m.now = t
 }
 
 // setView switches the Agenda view; d, w and m always lead to the Agenda.

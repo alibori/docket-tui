@@ -370,7 +370,8 @@ source still returns it) to bring back any one, and
   unread mail, so the Inbox tab matches what is unread in the mailbox.
 - **Dismissals** are a separate `dismissed` table that `Items()` filters out,
   so they survive the replace-on-sync above and apply to any source.
-- **Day view of today** shows Overdue, Due today and No due date. Any other
+- **Day view of today** shows Overdue, Due today and No due date (and moves
+  on to the new day at midnight if docket is left open). Any other
   day shows only what is due that day, so the other two are not repeated
   on every day. No due date lists only what needs you (see the Needs me
   filter) or is in progress, and counts the rest with the tab it is in
@@ -381,7 +382,8 @@ source still returns it) to bring back any one, and
   cut to a few letters. **Month view** is a grid: `←→` move the focused day
   by one, `↑↓` by a week, `pgup`/`pgdn` by a month, and the month follows
   the focused day; each day shows the titles due (or how many, when they
-  don't fit); `enter` opens that day.
+  don't fit, and only the number on a short terminal, so every week
+  fits); `enter` opens that day.
 - **Layout**: the tabs, with item counts (not on the Agenda, whose views
   each show a different part of it) and the text wordmark in front; on the
   Agenda, after a blank row, a row with Day/Week/Month and the date; the
