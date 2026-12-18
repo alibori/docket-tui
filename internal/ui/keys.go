@@ -1,0 +1,43 @@
+package ui
+
+import "charm.land/bubbles/v2/key"
+
+// keyMap holds the bindings; their help is written out in helpView.
+type keyMap struct {
+	Day, Week, Month, Prev, Next, Today, Up, Down     key.Binding
+	Open, Close, Browser, Refresh, RefreshAll, Filter key.Binding
+	Dismiss, Undo, Toggle, Settings, Help, Quit       key.Binding
+	Presets, NextTab, PrevTab, Draft, MarkRead        key.Binding
+	ExpandAll                                         key.Binding
+}
+
+func b(keys ...string) key.Binding { return key.NewBinding(key.WithKeys(keys...)) }
+
+var keys = keyMap{
+	Day:        b("d"),
+	Week:       b("w"),
+	Month:      b("m"),
+	Prev:       b("left", "h"),
+	Next:       b("right", "l"),
+	Today:      b("t"),
+	Up:         b("up", "k"),
+	Down:       b("down", "j"),
+	Open:       b("enter"),
+	Close:      b("esc"),
+	Browser:    b("o"),
+	Dismiss:    b("x"),
+	Undo:       b("u"),
+	Refresh:    b("r"),
+	RefreshAll: b("R"),
+	Filter:     b("/"),
+	Presets:    b("f"),
+	Toggle:     b("1", "2", "3", "4"), // tabs
+	NextTab:    b("tab"),
+	PrevTab:    b("shift+tab"),
+	Draft:      b("D"), // Claude drafts a reply to a mail, in Gmail
+	MarkRead:   b("I"), // mark a mail read in Gmail (Gmail's own shortcut)
+	ExpandAll:  b("e"), // mail popup: expand/collapse the older messages
+	Settings:   b("s"),
+	Help:       b("?"),
+	Quit:       b("q", "ctrl+c"),
+}

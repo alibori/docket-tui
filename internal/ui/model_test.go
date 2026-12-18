@@ -1,0 +1,672 @@
+package ui
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/zalando/go-keyring"
+
+	"docket/internal/config"
+	"docket/internal/model"
+	"docket/internal/sources"
+	"docket/internal/store"
+	"docket/internal/sync"
+)
+
+// Drives the model through every keybinding on demo data and checks each
+// view renders what it should.
+func TestKeysAndViews(t *testing.T) {
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if r := sync.Run(context.Background(), st, sources.Demo{}); r.Err != nil {
+		t.Fatal(r.Err)
+	}
+
+	var m tea.Model = New(Options{Store: st, Config: config.Defaults(), Sources: func(config.Config) []sources.Source { return []sources.Source{sources.Demo{}} }})
+	send := func(msg tea.Msg) {
+		t.Helper()
+		var cmd tea.Cmd
+		m, cmd = m.Update(msg)
+		_ = cmd
+	}
+	key := func(s string) {
+		t.Helper()
+		k := tea.KeyPressMsg{Text: s, Code: []rune(s)[0]}
+		switch s {
+		case "enter":
+			k = tea.KeyPressMsg{Code: tea.KeyEnter}
+		case "esc":
+			k = tea.KeyPressMsg{Code: tea.KeyEscape}
+		case "left":
+			k = tea.KeyPressMsg{Code: tea.KeyLeft}
+		case "right":
+			k = tea.KeyPressMsg{Code: tea.KeyRight}
+		}
+		send(k)
+	}
+	screen := func() string { return ansi.Strip(m.View().Content) }
+	expect := func(want ...string) {
+		t.Helper()
+		s := screen()
+		for _, w := range want {
+			if !strings.Contains(s, w) {
+				t.Fatalf("screen missing %q:\n%s", w, s)
+			}
+		}
+	}
+
+	send(tea.WindowSizeMsg{Width: 140, Height: 40})
+	send(m.(Model).load())
+
+	expect("Overdue", "Due today", "No due date", "Fix login redirect loop", "synced: demo")
+	key("j")
+	key("enter")
+	expect("Mail · needs your reply", "Received", "Read by Claude", "open in browser")
+	key("esc")
+	expect("Overdue")
+
+	key("w")
+	expect("previous/next week", "Mon", "Sun")
+	key("j")
+	key("enter")
+	expect("open in browser")
+	key("esc")
+
+	key("m")
+	expect("previous/next month", "Wed", "●")
+	key("right")
+	key("left")
+	key("j")
+	key("enter")
+	expect("previous/next day")
+	key("t")
+
+	// The GitHub tab lists only pull requests; 1 goes back to the Agenda.
+	key("3")
+	expect("Review requested", "Your pull requests", "acme/web#88")
+	if strings.Contains(screen(), "Fix login redirect loop") {
+		t.Fatal("jira item on the GitHub tab")
+	}
+	key("1")
+
+	// Filter.
+	key("/")
+	for _, r := range "marta" {
+		key(string(r))
+	}
+	key("enter")
+	expect("Reply to Marta")
+	if strings.Contains(screen(), "Fix login redirect loop") {
+		t.Fatal("filter did not hide other items")
+	}
+	key("esc")
+	expect("Fix login redirect loop")
+
+	key("?")
+	expect("Tabs and views", "1 2 3 4", "refresh Jira and GitHub", "Symbols", "Sources")
+	key("?")
+	key("h")
+	key("l")
+	expect("previous/next day")
+}
+
+func TestSettingsForm(t *testing.T) {
+	keyring.MockInit()
+	t.Setenv("JIRA_API_TOKEN", "")
+	st, _ := store.Open(":memory:")
+	defer st.Close()
+	path := filepath.Join(t.TempDir(), "config.toml")
+	var m tea.Model = New(Options{Store: st, Config: config.Defaults(), ConfigPath: path,
+		Sources: func(config.Config) []sources.Source { return nil }})
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+
+	typ := func(s string) {
+		for _, r := range s {
+			m, _ = m.Update(tea.KeyPressMsg{Text: string(r), Code: r})
+		}
+	}
+	press := func(code rune, mod tea.KeyMod) tea.Cmd {
+		var cmd tea.Cmd
+		m, cmd = m.Update(tea.KeyPressMsg{Code: code, Mod: mod})
+		return cmd
+	}
+	save := func() {
+		t.Helper()
+		cmd := press('s', tea.ModCtrl)
+		if cmd == nil {
+			t.Fatalf("save refused: %s", m.(Model).settings.err)
+		}
+		m, _ = m.Update(cmd())
+	}
+
+	typ("s")
+	if !strings.Contains(ansi.Strip(m.View().Content), "Settings") {
+		t.Fatal("settings did not open")
+	}
+	typ("https://acme.atlassian.net/")
+	press(tea.KeyTab, 0)
+	typ("me@acme.com")
+	// No token yet: validation must refuse to save.
+	if press('s', tea.ModCtrl) != nil {
+		t.Fatal("saved without a Jira token")
+	}
+	press(tea.KeyTab, 0)
+	m, _ = m.Update(tea.PasteMsg{Content: "secret-token"}) // terminals paste as one message
+	press(tea.KeyTab, 0)
+	for range len("claude") {
+		press(tea.KeyBackspace, 0)
+	}
+	// Alias-style command; sh exists on every PATH, unlike claude in CI.
+	m, _ = m.Update(tea.PasteMsg{Content: "CLAUDE_CONFIG_DIR=$HOME/.claude-alt sh"})
+	save()
+	if mm := m.(Model); mm.settings != nil || mm.cfg.Jira.BaseURL != "https://acme.atlassian.net" || mm.cfg.Claude.Command != "CLAUDE_CONFIG_DIR=$HOME/.claude-alt sh" {
+		t.Fatalf("not applied: settings=%v cfg=%+v", mm.settings, mm.cfg)
+	}
+	if tok, _ := config.JiraToken(); tok != "secret-token" {
+		t.Errorf("keyring token = %q", tok)
+	}
+	b, _ := os.ReadFile(path)
+	if strings.Contains(string(b), "secret-token") {
+		t.Error("token leaked into config file")
+	}
+	if cfg, _, _ := config.Load(path); cfg.Jira.Email != "me@acme.com" {
+		t.Errorf("file not saved: %+v", cfg)
+	}
+
+	// Reopen: empty token field keeps the stored token.
+	typ("s")
+	save()
+	if tok, _ := config.JiraToken(); tok != "secret-token" {
+		t.Errorf("token lost on resave: %q", tok)
+	}
+}
+
+func TestDismissUndoAndEmptyStates(t *testing.T) {
+	st, _ := store.Open(":memory:")
+	defer st.Close()
+	sync.Run(context.Background(), st, sources.Demo{})
+	var m tea.Model = New(Options{Store: st, Config: config.Defaults(),
+		Sources: func(config.Config) []sources.Source { return []sources.Source{sources.Demo{}} }})
+	// do feeds msg and then follows the returned commands, like the runtime.
+	do := func(msg tea.Msg) {
+		var cmd tea.Cmd
+		m, cmd = m.Update(msg)
+		for range 3 { // a few hops: enough for dismiss → load
+			if cmd == nil || m.(Model).filtering { // typing only schedules cursor blinks
+				return
+			}
+			next := cmd()
+			if next == nil {
+				return
+			}
+			m, cmd = m.Update(next)
+		}
+	}
+	screen := func() string { return ansi.Strip(m.View().Content) }
+	do(tea.WindowSizeMsg{Width: 140, Height: 40})
+	do(m.(Model).load())
+
+	if !strings.Contains(screen(), "Fix login redirect loop") {
+		t.Fatal("setup: item missing")
+	}
+	do(tea.KeyPressMsg{Text: "x", Code: 'x'})
+	if s := screen(); strings.Contains(s, "▌● Jira    Fix login") || !strings.Contains(s, "Dismissed “Fix login redirect loop on Safari”") {
+		t.Fatalf("after x:\n%s", s)
+	}
+	if items, _ := st.Items(); len(items) != 13 { // demo has 14
+		t.Errorf("store has %d visible items, want 13", len(items))
+	}
+	do(tea.KeyPressMsg{Text: "u", Code: 'u'})
+	if s := screen(); !strings.Contains(s, "Fix login redirect loop") || !strings.Contains(s, "Restored") {
+		t.Fatalf("after u:\n%s", s)
+	}
+	do(tea.KeyPressMsg{Text: "u", Code: 'u'})
+	if !strings.Contains(screen(), "Nothing to undo") {
+		t.Error("second undo")
+	}
+
+	do(tea.KeyPressMsg{Text: "/", Code: '/'})
+	for _, r := range "zzz" {
+		do(tea.KeyPressMsg{Text: string(r), Code: r})
+	}
+	do(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if !strings.Contains(screen(), "Nothing matches “zzz”") {
+		t.Errorf("no-match message missing:\n%s", screen())
+	}
+
+	do(tea.KeyPressMsg{Text: "?", Code: '?'})
+	if s := screen(); !strings.Contains(s, "Sources") || !strings.Contains(s, "demo    synced") {
+		t.Errorf("help sources:\n%s", s)
+	}
+
+	do(tea.WindowSizeMsg{Width: 50, Height: 10})
+	if !strings.Contains(screen(), "at least 60×15") {
+		t.Errorf("too small:\n%s", screen())
+	}
+}
+
+func TestDetailsPopup(t *testing.T) {
+	st, _ := store.Open(":memory:")
+	defer st.Close()
+	sync.Run(context.Background(), st, sources.Demo{})
+	var m tea.Model = New(Options{Store: st, Config: config.Defaults(),
+		Sources: func(config.Config) []sources.Source { return []sources.Source{sources.Demo{}} }})
+	do := func(msg tea.Msg) {
+		var cmd tea.Cmd
+		m, cmd = m.Update(msg)
+		if cmd != nil {
+			if next := cmd(); next != nil {
+				m, _ = m.Update(next)
+			}
+		}
+	}
+	screen := func() string { return ansi.Strip(m.View().Content) }
+	do(tea.WindowSizeMsg{Width: 120, Height: 24})
+	do(m.(Model).load())
+
+	// Jira item: enter fetches description and comments; the popup scrolls.
+	do(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if s := screen(); !strings.Contains(s, "Description") || !strings.Contains(s, "Safari 18 get sent back") {
+		t.Fatalf("details missing:\n%s", s)
+	}
+	if s := screen(); !strings.Contains(s, "In Progress · due "+time.Now().AddDate(0, 0, -2).Format("Mon 2 Jan")+", overdue · High priority") || strings.Contains(s, "Reporter") {
+		t.Fatalf("expected the summary line on top and reference fields below the fold:\n%s", s)
+	}
+	for range 30 {
+		do(tea.KeyPressMsg{Code: tea.KeyDown})
+	}
+	if s := screen(); !strings.Contains(s, "Reporter") || !strings.Contains(s, "Carol Vidal") || !strings.Contains(s, "100%") {
+		t.Fatalf("after scrolling:\n%s", s)
+	}
+	do(tea.KeyPressMsg{Code: tea.KeyEscape})
+
+	// Mail item: sender and summary are already there, and x reads "done".
+	do(tea.KeyPressMsg{Text: "j", Code: 'j'})
+	if s := screen(); !strings.Contains(s, "From: Marta Puig") || !strings.Contains(s, "board meeting") || !strings.Contains(s, "x  done") {
+		t.Fatalf("mail panel:\n%s", s)
+	}
+	do(tea.KeyPressMsg{Text: "x", Code: 'x'})
+	if !strings.Contains(screen(), "Marked “Reply to Marta about the Q1 estimate” as done") {
+		t.Fatalf("done flash:\n%s", screen())
+	}
+}
+
+func TestMailIntervalSetting(t *testing.T) {
+	keyring.MockInit()
+	st, _ := store.Open(":memory:")
+	defer st.Close()
+	cfg := config.Defaults()
+	cfg.Claude.Command = "sh" // exists on every PATH
+	var m tea.Model = New(Options{Store: st, Config: cfg, ConfigPath: filepath.Join(t.TempDir(), "config.toml"),
+		Sources: func(config.Config) []sources.Source { return nil }})
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+
+	// set opens the form, writes v in the mail field and saves; it returns
+	// the form error ("" when saved).
+	set := func(v string) string {
+		t.Helper()
+		m, _ = m.Update(tea.KeyPressMsg{Text: "s", Code: 's'})
+		for range fMailEvery {
+			m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+		}
+		m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnd})
+		m, _ = m.Update(tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
+		if v != "" {
+			m, _ = m.Update(tea.PasteMsg{Content: v})
+		}
+		var cmd tea.Cmd
+		m, cmd = m.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+		if cmd == nil {
+			err := m.(Model).settings.err
+			m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+			return err
+		}
+		m, _ = m.Update(cmd())
+		return ""
+	}
+
+	if m.(Model).cfg.Claude.IntervalMinutes != 30 {
+		t.Fatalf("default = %d, want 30", m.(Model).cfg.Claude.IntervalMinutes)
+	}
+	if err := set("15"); err != "" || m.(Model).cfg.Claude.IntervalMinutes != 15 {
+		t.Fatalf("15: err=%q got %d", err, m.(Model).cfg.Claude.IntervalMinutes)
+	}
+	gen := m.(Model).tickGen
+	if gen == 0 {
+		t.Error("timer not restarted after the interval changed")
+	}
+	// A tick from the old timer is ignored: no new timer is chained from it.
+	if _, cmd := m.Update(claudeTickMsg{gen: gen - 1}); cmd != nil {
+		t.Error("stale tick acted")
+	}
+	if err := set(""); err != "" || m.(Model).cfg.Claude.IntervalMinutes != 30 {
+		t.Fatalf("empty: err=%q got %d, want 30", err, m.(Model).cfg.Claude.IntervalMinutes)
+	}
+	if err := set("0"); err != "" || m.(Model).cfg.Claude.IntervalMinutes != 0 {
+		t.Fatalf("0: err=%q got %d", err, m.(Model).cfg.Claude.IntervalMinutes)
+	}
+	for _, bad := range []string{"half an hour", "-5", "1.5"} {
+		if err := set(bad); !strings.Contains(err, "number of minutes") {
+			t.Errorf("%q: err = %q", bad, err)
+		}
+	}
+	if m.(Model).cfg.Claude.IntervalMinutes != 0 {
+		t.Error("a refused value changed the setting")
+	}
+}
+
+func TestPresets(t *testing.T) {
+	st, _ := store.Open(":memory:")
+	defer st.Close()
+	sync.Run(context.Background(), st, sources.Demo{})
+	var m tea.Model = New(Options{Store: st, Config: config.Defaults(),
+		Sources: func(config.Config) []sources.Source { return []sources.Source{sources.Demo{}} }})
+	key := func(k string) {
+		var msg tea.KeyPressMsg
+		switch k {
+		case "space":
+			msg = tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}
+		case "down":
+			msg = tea.KeyPressMsg{Code: tea.KeyDown}
+		case "esc":
+			msg = tea.KeyPressMsg{Code: tea.KeyEscape}
+		default:
+			msg = tea.KeyPressMsg{Text: k, Code: []rune(k)[0]}
+		}
+		m, _ = m.Update(msg)
+	}
+	titles := func() []string {
+		var out []string
+		for _, it := range m.(Model).visible() {
+			out = append(out, it.Title)
+		}
+		slices.Sort(out)
+		return out
+	}
+	// toggle turns preset row on or off in the current tab's f popup.
+	toggle := func(row int) {
+		key("f")
+		for range row {
+			key("down")
+		}
+		key("space")
+		key("esc")
+	}
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+	m, _ = m.Update(m.(Model).load())
+
+	// On by default: the Jira issue in "Done" is hidden, in the Agenda and the Jira tab.
+	if slices.Contains(titles(), "Cookie banner copy") || len(titles()) != 12 {
+		t.Fatalf("default: %q", titles())
+	}
+	if s := ansi.Strip(m.View().Content); !strings.Contains(s, "Filters: Hide finished Jira") || !strings.Contains(s, "Agenda 12") || !strings.Contains(s, "Jira 6") {
+		t.Errorf("header:\n%s", s)
+	}
+	key("f")
+	if s := ansi.Strip(m.View().Content); !strings.Contains(s, "Filters · Agenda") || !strings.Contains(s, "[x] Hide finished Jira") || !strings.Contains(s, "hides Done") {
+		t.Fatalf("picker:\n%s", s)
+	}
+	key("space") // off: everything shows
+	key("esc")
+	if len(titles()) != 13 {
+		t.Errorf("all off: %d items", len(titles()))
+	}
+	toggle(0) // back on
+
+	agenda := []struct {
+		row  int
+		want []string
+	}{
+		{1, []string{"Fix login redirect loop on Safari", "Reply to Marta about the Q1 estimate", "acme/api#412 Add rate limiting middleware", "acme/app#301 Offline sync"}},
+		{2, []string{"Export invoices as CSV", "Fix login redirect loop on Safari", "Reply to Marta about the Q1 estimate", "acme/app#301 Offline sync"}},
+		{3, []string{"Fix login redirect loop on Safari", "acme/app#301 Offline sync", "acme/web#88 Dark mode toggle"}},
+	}
+	for _, c := range agenda {
+		toggle(c.row)
+		if got := titles(); !slices.Equal(got, c.want) {
+			t.Errorf("preset %q: %q", tabPresets[tabAgenda][c.row].name, got)
+		}
+		toggle(c.row)
+	}
+
+	// Each tab has its own filters: turning one on in GitHub doesn't touch the Agenda.
+	key("3")
+	toggle(2) // CI failing
+	if got := titles(); !slices.Equal(got, []string{"acme/app#301 Offline sync"}) {
+		t.Errorf("GitHub CI failing: %q", got)
+	}
+	key("1")
+	if len(titles()) != 12 {
+		t.Errorf("Agenda changed by a GitHub filter: %d", len(titles()))
+	}
+	key("2")
+	toggle(2) // High priority
+	if got := titles(); !slices.Equal(got, []string{"Fix login redirect loop on Safari"}) {
+		t.Errorf("Jira High priority: %q", got)
+	}
+
+	// Filters that leave nothing say so: tomorrow has nothing overdue or due today.
+	key("1")
+	toggle(2) // Overdue + today
+	key("l")
+	if s := ansi.Strip(m.View().Content); !strings.Contains(s, "Nothing passes the filters. Press  f  to change them.") {
+		t.Errorf("empty message:\n%s", s)
+	}
+}
+
+func TestSourceTabs(t *testing.T) {
+	st, _ := store.Open(":memory:")
+	defer st.Close()
+	sync.Run(context.Background(), st, sources.Demo{})
+	var m tea.Model = New(Options{Store: st, Config: config.Defaults(),
+		Sources: func(config.Config) []sources.Source { return []sources.Source{sources.Demo{}} }})
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+	m, _ = m.Update(m.(Model).load())
+	screen := func() string { return ansi.Strip(m.View().Content) }
+	order := func(s string, parts ...string) bool {
+		at := 0
+		for _, p := range parts {
+			i := strings.Index(s[at:], p)
+			if i < 0 {
+				return false
+			}
+			at += i + len(p)
+		}
+		return true
+	}
+
+	m, _ = m.Update(tea.KeyPressMsg{Text: "2", Code: '2'})
+	// Jira: in-progress statuses first, then to-do ones; by priority inside.
+	if s := screen(); !order(s, "In Progress · 1", "Fix login redirect loop", "Backlog · 2", "Accessibility audit", "To Do · 3", "Export invoices", "Push notification") {
+		t.Errorf("Jira tab:\n%s", s)
+	}
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	if s := screen(); !order(s, "Review requested · 1", "acme/api#412", "Your pull requests · 2", "acme/app#301", "CI ✗ · changes requested") {
+		t.Errorf("GitHub tab:\n%s", s)
+	}
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	// Mail: one inbox row per thread, newest first, with what needs you tagged.
+	if s := screen(); !order(s, "Unread · 4", "Marta Puig", "Q1 estimate", "Marta needs your Q1", "reply · ",
+		"Legal", "NDA for Acme", "task · ", "Office", "Office closed on 24", "The office is closed") {
+		t.Errorf("Mail tab:\n%s", s)
+	}
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab}) // wraps to the Agenda
+	if m.(Model).tab != tabAgenda {
+		t.Errorf("tab = %d", m.(Model).tab)
+	}
+	m, _ = m.Update(tea.KeyPressMsg{Text: "4", Code: '4'})
+	m, _ = m.Update(tea.KeyPressMsg{Text: "w", Code: 'w'}) // views lead back to the Agenda
+	if mm := m.(Model); mm.tab != tabAgenda || mm.view != weekView {
+		t.Errorf("w from Mail: tab %d view %d", mm.tab, mm.view)
+	}
+}
+
+func TestJiraStatusOrder(t *testing.T) {
+	it := func(status, stage string) model.Item {
+		return model.Item{Source: "jira", Status: status, Stage: stage, Title: status}
+	}
+	items := []model.Item{
+		it("Backlog", "todo"), it("Tareas por hacer", "todo"), it("Borrador", "todo"),
+		it("En curso", "doing"), it("STG", "doing"), it("Weird", ""),
+		it("Tareas por hacer · sprint end", "todo"), // same section as plain "Tareas por hacer"
+	}
+	var got []string
+	for _, s := range jiraSections(items, []string{"tareas por hacer", "Backlog", "STG"}) {
+		got = append(got, fmt.Sprintf("%s:%d", s.title, len(s.items)))
+	}
+	// Doing first (STG listed, so before En curso), then todo in the given
+	// order, unlisted Borrador after; unknown stage last.
+	want := []string{"STG:1", "En curso:1", "Tareas por hacer:2", "Backlog:1", "Borrador:1", "Weird:1"}
+	if !slices.Equal(got, want) {
+		t.Errorf("sections = %q, want %q", got, want)
+	}
+}
+
+func TestLogo(t *testing.T) {
+	st, _ := store.Open(":memory:")
+	defer st.Close()
+	newModel := func(h int, proto tea.ImageProtocol) tea.Model {
+		var m tea.Model = New(Options{Store: st, Config: config.Defaults(), Sources: func(config.Config) []sources.Source { return nil }})
+		m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: h})
+		if proto != tea.ImageProtocolAuto {
+			m, _ = m.Update(tea.ImageSupportMsg{Protocol: proto, CellWidth: 10, CellHeight: 20})
+		}
+		return m
+	}
+	lines := func(m tea.Model) []string { return strings.Split(ansi.Strip(m.View().Content), "\n") }
+
+	// Kitty, tall window: the picture over 3 blank rows, then the tabs.
+	m := newModel(40, tea.ImageProtocolKitty)
+	imgs := m.View().Images
+	if len(imgs) != 1 || imgs[0].Image != logoDark || imgs[0].X != 1 || imgs[0].Y != 0 || imgs[0].Height != logoRows {
+		t.Fatalf("images = %+v", imgs)
+	}
+	if l := lines(m); strings.TrimSpace(l[0]+l[1]+l[2]) != "" || !strings.Contains(l[3], "Agenda") {
+		t.Errorf("rows under the picture:\n%s", strings.Join(l[:5], "\n"))
+	}
+	m, _ = m.Update(tea.KeyPressMsg{Text: "?", Code: '?'})
+	if len(m.View().Images) != 0 {
+		t.Error("the logo must not float over the help popup")
+	}
+
+	// No pictures (or half-blocks only): text wordmark and a free row.
+	for _, proto := range []tea.ImageProtocol{tea.ImageProtocolAuto, tea.ImageProtocolHalfBlocks} {
+		m := newModel(40, proto)
+		if l := lines(m); !strings.HasPrefix(l[0], " Docket•") || strings.TrimSpace(l[1]) != "" || len(m.View().Images) != 0 {
+			t.Errorf("protocol %d:\n%s", proto, strings.Join(l[:3], "\n"))
+		}
+	}
+
+	// Short window, even in kitty: one text line, no free row.
+	m = newModel(bigLogoFrom-1, tea.ImageProtocolKitty)
+	if l := lines(m); !strings.HasPrefix(l[0], " Docket•") || !strings.Contains(l[1], "Agenda") || len(m.View().Images) != 0 {
+		t.Errorf("short:\n%s", strings.Join(l[:3], "\n"))
+	}
+	if got := len(lines(m)); got != bigLogoFrom-1 {
+		t.Errorf("rendered %d lines", got)
+	}
+}
+
+// D on a mail asks for instructions, drafts in the background, then shows
+// the draft in the details; esc cancels; non-mail items are refused.
+func TestDraftReply(t *testing.T) {
+	st, _ := store.Open(":memory:")
+	defer st.Close()
+	sync.Run(context.Background(), st, sources.Demo{})
+	var m tea.Model = New(Options{Store: st, Config: config.Defaults(),
+		Sources: func(config.Config) []sources.Source { return []sources.Source{sources.Demo{}} }})
+	var pending tea.Cmd
+	do := func(msg tea.Msg) { m, pending = m.Update(msg) }
+	k := func(s string) { do(tea.KeyPressMsg{Text: s, Code: []rune(s)[0]}) }
+	screen := func() string { return ansi.Strip(m.View().Content) }
+	do(tea.WindowSizeMsg{Width: 140, Height: 40})
+	do(m.(Model).load())
+
+	k("D") // a Jira issue is selected
+	if !strings.Contains(screen(), "only draft replies to mail") {
+		t.Fatalf("D on Jira:\n%s", screen())
+	}
+	k("4")
+	k("D")
+	if !strings.Contains(screen(), "Reply instructions for Claude") {
+		t.Fatalf("no prompt:\n%s", screen())
+	}
+	do(tea.KeyPressMsg{Code: tea.KeyEscape})
+	if m.(Model).replying != nil || strings.Contains(screen(), "Reply instructions") {
+		t.Fatal("esc did not cancel")
+	}
+	k("D")
+	for _, r := range "say yes" {
+		k(string(r))
+	}
+	do(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if s := screen(); !strings.Contains(s, "drafting 1 reply") || !strings.Contains(s, "drafting…") {
+		t.Fatalf("while drafting:\n%s", s)
+	}
+	do(pending()) // the demo draft arrives
+	if s := screen(); !strings.Contains(s, "Draft saved in Gmail") || !strings.Contains(s, "Your draft") ||
+		!strings.Contains(s, "(say yes)") || !strings.Contains(s, "drafted") {
+		t.Fatalf("after drafting:\n%s", s)
+	}
+}
+
+// enter on a mail shows the thread; I marks it read and drops it.
+func TestReadMailAndMarkRead(t *testing.T) {
+	st, _ := store.Open(":memory:")
+	defer st.Close()
+	sync.Run(context.Background(), st, sources.Demo{})
+	var m tea.Model = New(Options{Store: st, Config: config.Defaults(),
+		Sources: func(config.Config) []sources.Source { return []sources.Source{sources.Demo{}} }})
+	do := func(msg tea.Msg) {
+		var cmd tea.Cmd
+		m, cmd = m.Update(msg)
+		for range 3 {
+			if cmd == nil {
+				return
+			}
+			next := cmd()
+			if next == nil {
+				return
+			}
+			m, cmd = m.Update(next)
+		}
+	}
+	screen := func() string { return ansi.Strip(m.View().Content) }
+	do(tea.WindowSizeMsg{Width: 140, Height: 40})
+	do(m.(Model).load())
+	do(tea.KeyPressMsg{Text: "4", Code: '4'})
+	if !strings.Contains(screen(), "read the email") {
+		t.Fatalf("no enter hint:\n%s", screen())
+	}
+	do(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if s := screen(); !strings.Contains(s, "Could you send me the Q1 estimate?") ||
+		!strings.Contains(s, "Marta Puig <marta@example.com>") || !strings.Contains(s, "I  mark read") {
+		t.Fatalf("mail view:\n%s", s)
+	}
+	// Read older messages fold to one line; the latest and unread stay open.
+	if s := screen(); !strings.Contains(s, "4 messages") || !strings.Contains(s, "You · ") ||
+		!strings.Contains(s, "Sure, by Thursday.") || strings.Contains(s, "Best") || !strings.Contains(s, "· unread") ||
+		!strings.Contains(s, "Friday's board meeting") || !strings.Contains(s, "e  expand all") {
+		t.Fatalf("folded thread:\n%s", s)
+	}
+	do(tea.KeyPressMsg{Text: "e", Code: 'e'})
+	if s := screen(); !strings.Contains(s, "Best") || !strings.Contains(s, "e  fold") {
+		t.Fatalf("expanded thread:\n%s", s)
+	}
+	do(tea.KeyPressMsg{Text: "I", Code: 'I'})
+	if s := screen(); !strings.Contains(s, "Marked “Reply to Marta about the Q1 estimate” as read in Gmail") ||
+		strings.Contains(s, "Q1 estimate  ") || !strings.Contains(s, "Unread · 3") {
+		t.Fatalf("after I:\n%s", s)
+	}
+}
