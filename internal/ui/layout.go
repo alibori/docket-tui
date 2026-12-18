@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"docket/internal/model"
+	"docket/internal/sources"
 )
 
 const (
@@ -18,19 +19,23 @@ const (
 )
 
 var (
-	viewTitles   = []string{"Day", "Week", "Month"}
-	viewKeys     = []string{"d", "w", "m"}
-	viewUnits    = []string{"day", "week", "month"}
-	sourceLabels = map[string]string{model.SourceJira: "Jira", model.SourceGitHub: "GitHub", model.SourceMail: "Mail"}
-	kindLabels   = map[string]string{
-		model.KindIssue:      "issue",
-		model.KindPRReview:   "review requested",
-		model.KindPRMine:     "your pull request",
-		model.KindTask:       "task",
-		model.KindNeedsReply: "needs your reply",
-		model.KindFYI:        "unread",
-	}
+	viewTitles = []string{"Day", "Week", "Month"}
+	viewKeys   = []string{"d", "w", "m"}
+	viewUnits  = []string{"day", "week", "month"}
 )
+
+// kindLabel says what an item is, in words.
+func kindLabel(it model.Item) string {
+	switch it.Kind {
+	case model.KindReview:
+		return "review requested"
+	case model.KindChange:
+		return "your change"
+	case model.KindMessage:
+		return map[string]string{model.AskReply: "needs your reply", model.AskTask: "task", "": "unread"}[it.Status]
+	}
+	return it.Kind
+}
 
 func (m Model) render() string {
 	if m.w == 0 {
@@ -120,13 +125,13 @@ func (m Model) header(w int) string {
 		}
 		sub += "  " + m.st.title.Render(m.dateRange())
 		sub = spread(sub, m.hint("← →", "previous/next "+viewUnits[m.view])+"  "+m.hint("t", "today")+" ", w)
-	case tabJira:
+	case tabIssues:
 		sub = " " + m.st.muted.Render("Your issues by status: in progress first, then highest priority.")
-	case tabGitHub:
-		sub = " " + m.st.muted.Render("Pull requests waiting for your review, and your own open ones.")
-	case tabMail:
-		sub = " " + m.st.muted.Render("Unread inbox, last 7 days, as Claude read it. reply and task: it needs you.")
-		sub = spread(sub, m.hint("D", "Claude drafts a reply")+" ", w)
+	case tabCode:
+		sub = " " + m.st.muted.Render("Changes waiting for your review, and your own open ones.")
+	case tabInbox:
+		sub = " " + m.st.muted.Render("Unread messages, newest first. reply and task: it needs you.")
+		sub = spread(sub, m.hint("D", "draft a reply")+" ", w)
 	}
 	rule := lipgloss.NewStyle().Foreground(m.st.t.line).Render(strings.Repeat("─", w))
 	return m.logoBlock() + "\n" + tabs + "\n" + sub + "\n" + rule
@@ -144,7 +149,7 @@ func spread(left, right string, w int) string {
 func (m Model) tabCount(t tabKind) int {
 	n := 0
 	for _, it := range m.items {
-		if (tabSource[t] == "" || it.Source == tabSource[t]) && m.passes(t, it) {
+		if inTab(t, it) && m.passes(t, it) {
 			n++
 		}
 	}
@@ -166,11 +171,8 @@ func (m Model) rightPane(w int) string {
 		}
 	case ok:
 		lines = append([]string{""}, m.detailLines(it, w)...)
-		switch {
-		case it.Source == model.SourceJira:
-			lines = append(lines, "", m.hint("enter", "description and comments"))
-		case it.Source == model.SourceMail && it.Ref != "":
-			lines = append(lines, "", m.hint("enter", "read the email"))
+		if _, ok := m.sourceOf(it).(sources.Detailer); ok && (it.Kind != model.KindMessage || it.Ref != "") {
+			lines = append(lines, "", m.hint("enter", map[bool]string{true: "read the message", false: "full details"}[it.Kind == model.KindMessage]))
 		}
 	default:
 		lines = []string{"", m.st.muted.Render("Nothing selected.")}
@@ -207,18 +209,23 @@ func (m Model) helpView(h int) string {
 			row("f", "this tab's filters (Needs me, …)")),
 		group("Other",
 			row("r", "refresh Jira and GitHub"),
-			row("R", "refresh, and check mail with Claude"),
+			row("R", "refresh all, on-demand sources too"),
 			row("s", "settings"),
 			row("q", "quit")),
 	}, "\n\n")
 
 	sym := func(mark, desc string) string { return mark + " " + m.st.soft.Render(desc) }
+	var dots, labels []string
+	for _, in := range m.srcs {
+		dots = append(dots, m.st.src(in.Name).Render("●"))
+		labels = append(labels, in.Label)
+	}
 	infoCol := strings.Join([]string{
 		group("Symbols",
-			sym(m.st.src(model.SourceJira).Render("●")+" "+m.st.src(model.SourceGitHub).Render("●")+" "+m.st.src(model.SourceMail).Render("●"), "Jira, GitHub, Mail"),
-			sym("  "+m.st.src(model.SourceMail).Render("✦")+"  ", "found by Claude in your mail:"),
-			"      "+m.st.soft.Render("check it before acting"),
-			sym(m.st.err.Render("red  "), "date is overdue")),
+			sym(strings.Join(dots, " "), strings.Join(labels, ", ")),
+			sym(m.st.soft.Render("✦"), "read by AI, not from an API:"),
+			"  "+m.st.soft.Render("check it before acting"),
+			sym(m.st.err.Render("red"), "date is overdue")),
 		group("Sources", m.sourcesBlock(36)),
 	}, "\n\n")
 
@@ -238,8 +245,8 @@ func (m Model) sourcesBlock(w int) string {
 		return m.st.muted.Render("None connected: press s.")
 	}
 	var lines []string
-	for _, src := range m.srcs {
-		name := src.Name()
+	for _, in := range m.srcs {
+		name := in.Name
 		s := m.syncs[name]
 		state := "synced " + ago(s.Last, m.now)
 		switch {
@@ -248,13 +255,14 @@ func (m Model) sourcesBlock(w int) string {
 		case s.Err != "":
 			state = "failed"
 		}
-		line := m.st.text.Render(fit(name, 8)) + m.st.soft.Render(state)
-		if name == ClaudeSource {
-			if every := m.cfg.Claude.IntervalMinutes; every > 0 {
-				line += m.st.muted.Render(fmt.Sprintf(" · every %d min and on R", every))
-			} else {
-				line += m.st.muted.Render(" · on R only")
-			}
+		line := m.st.src(name).Render(fit(in.Label, 10)) + m.st.soft.Render(state)
+		switch every := int(in.Interval.Minutes()); {
+		case in.OnDemand && every > 0:
+			line += m.st.muted.Render(fmt.Sprintf(" · every %d min and on R", every))
+		case in.OnDemand:
+			line += m.st.muted.Render(" · on R only")
+		case every > 0:
+			line += m.st.muted.Render(fmt.Sprintf(" · every %d min", every))
 		}
 		lines = append(lines, line)
 		if s.Err != "" {
@@ -276,8 +284,8 @@ func (m Model) statusBar() string {
 	}
 	parts := []string{}
 	failed := false
-	for _, src := range m.srcs {
-		name := src.Name()
+	for _, in := range m.srcs {
+		name := in.Name
 		s := m.syncs[name]
 		switch {
 		case m.running[name]:
@@ -319,7 +327,7 @@ func (m Model) footer() string {
 		return ansi.Truncate(" "+st.Render(m.flash), m.w, "…")
 	}
 	done, mail := "dismiss", false
-	if it, ok := m.selected(); ok && it.Source == model.SourceMail {
+	if it, ok := m.selected(); ok && it.Kind == model.KindMessage {
 		done, mail = "done", true
 	}
 	hints := []string{m.hint("?", "help"), m.hint("enter", "details"), m.hint("o", "browser"), m.hint("x", done)}

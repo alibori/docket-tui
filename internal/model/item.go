@@ -6,29 +6,28 @@ import (
 	"time"
 )
 
-// Item sources. The order of Sources is the order of the 1–3 toggle keys.
+// Item kinds: what an item is, whichever source it comes from. Each has
+// its own tab.
 const (
-	SourceJira   = "jira"
-	SourceGitHub = "github"
-	SourceMail   = "mail"
+	KindIssue   = "issue"   // work assigned to you in a tracker (Jira, Linear, …)
+	KindReview  = "review"  // someone waits for your review (a pull/merge request)
+	KindChange  = "change"  // your own open pull/merge request
+	KindMessage = "message" // a message to read (mail, …)
 )
 
-var Sources = []string{SourceJira, SourceGitHub, SourceMail}
+// Kinds lists every kind, in tab order.
+var Kinds = []string{KindIssue, KindReview, KindChange, KindMessage}
 
-// Item kinds.
+// Message statuses: what a message asks of you ("" = nothing).
 const (
-	KindIssue      = "issue"
-	KindPRReview   = "pr_review"
-	KindPRMine     = "pr_mine"
-	KindTask       = "task"
-	KindNeedsReply = "needs_reply"
-	KindFYI        = "fyi" // unread mail that asks nothing of you
+	AskReply = "needs reply"
+	AskTask  = "task"
 )
 
 type Item struct {
-	ID        string // stable, prefixed by source: "jira:PROJ-123", "gh:owner/repo#42"
-	Source    string // "jira" | "github" | "mail"
-	Kind      string // "issue" | "pr_review" | "pr_mine" | "task" | "needs_reply"
+	ID        string // "<source>:<the source's own id>", e.g. "jira:PROJ-123"
+	Source    string // the configured source's name, e.g. "jira" or "work-mail"
+	Kind      string // one of Kinds
 	Title     string
 	Status    string
 	Priority  int // 0 = none, higher = more important

@@ -9,34 +9,42 @@ import (
 	"docket/internal/model"
 )
 
-// Demo returns made-up items around today, for `docket --demo`.
-type Demo struct{}
+// Demo returns made-up items around today, for `docket --demo`: run one
+// per Part ("issues", "code", "mail") to look like three sources.
+type Demo struct{ Part string }
 
-func (Demo) Name() string { return "demo" }
+// DemoInstances are the sources of `docket --demo`.
+func DemoInstances() []Instance {
+	return []Instance{
+		{Name: "jira", Label: "Jira", Src: Demo{"issues"}, HideStatuses: []string{"Done"}},
+		{Name: "github", Label: "GitHub", Src: Demo{"code"}},
+		{Name: "mail", Label: "Mail", Src: Demo{"mail"}},
+	}
+}
 
-func (Demo) Fetch(_ context.Context, _ time.Time) ([]model.Item, error) {
+func (d Demo) Fetch(_ context.Context, _ time.Time) ([]model.Item, error) {
 	today := model.StartOfDay(time.Now())
 	day := func(n int) *time.Time { t := today.AddDate(0, 0, n); return &t }
 	rows := []struct {
-		src, kind, title, status string
+		part, kind, title, status string
 		prio                     int
 		due                      *time.Time
 		inferred                 bool
 	}{
-		{model.SourceJira, model.KindIssue, "Fix login redirect loop on Safari", "In Progress", 4, day(-2), false},
-		{model.SourceJira, model.KindIssue, "Export invoices as CSV", "To Do", 3, day(0), false},
-		{model.SourceJira, model.KindIssue, "Push notification opt-in screen", "To Do", 2, day(1), false},
-		{model.SourceJira, model.KindIssue, "Migrate cron jobs to queue workers", "To Do", 2, day(4), false},
-		{model.SourceJira, model.KindIssue, "Accessibility audit fixes", "Backlog", 1, day(12), false},
-		{model.SourceJira, model.KindIssue, "Upgrade the web framework", "Backlog", 1, nil, false},
-		{model.SourceJira, model.KindIssue, "Cookie banner copy", "Done", 2, nil, false},
-		{model.SourceGitHub, model.KindPRReview, "acme/api#412 Add rate limiting middleware", "review requested", 3, nil, false},
-		{model.SourceGitHub, model.KindPRMine, "acme/web#88 Dark mode toggle", "CI ✓ · approved", 2, nil, false},
-		{model.SourceGitHub, model.KindPRMine, "acme/app#301 Offline sync", "CI ✗ · changes requested", 3, day(0), false},
-		{model.SourceMail, model.KindNeedsReply, "Reply to Marta about the Q1 estimate", "", 0, day(-1), true},
-		{model.SourceMail, model.KindTask, "Send signed NDA to legal", "", 0, day(3), true},
-		{model.SourceMail, model.KindTask, "Review release notes draft", "", 0, day(2), true},
-		{model.SourceMail, model.KindFYI, "Office closed on 24 December", "", 0, nil, true},
+		{"issues", model.KindIssue, "Fix login redirect loop on Safari", "In Progress", 4, day(-2), false},
+		{"issues", model.KindIssue, "Export invoices as CSV", "To Do", 3, day(0), false},
+		{"issues", model.KindIssue, "Push notification opt-in screen", "To Do", 2, day(1), false},
+		{"issues", model.KindIssue, "Migrate cron jobs to queue workers", "To Do", 2, day(4), false},
+		{"issues", model.KindIssue, "Accessibility audit fixes", "Backlog", 1, day(12), false},
+		{"issues", model.KindIssue, "Upgrade the web framework", "Backlog", 1, nil, false},
+		{"issues", model.KindIssue, "Cookie banner copy", "Done", 2, nil, false},
+		{"code", model.KindReview, "acme/api#412 Add rate limiting middleware", "review requested", 3, nil, false},
+		{"code", model.KindChange, "acme/web#88 Dark mode toggle", "CI ✓ · approved", 2, nil, false},
+		{"code", model.KindChange, "acme/app#301 Offline sync", "CI ✗ · changes requested", 3, day(0), false},
+		{"mail", model.KindMessage, "Reply to Marta about the Q1 estimate", model.AskReply, 3, day(-1), true},
+		{"mail", model.KindMessage, "Send signed NDA to legal", model.AskTask, 2, day(3), true},
+		{"mail", model.KindMessage, "Review release notes draft", model.AskTask, 2, day(2), true},
+		{"mail", model.KindMessage, "Office closed on 24 December", "", 1, nil, true},
 	}
 	mailDetail := map[string]string{
 		"Reply to Marta about the Q1 estimate": "From: Marta Puig <marta@example.com>\nSubject: Q1 estimate\n\nMarta needs your Q1 estimate before Friday's board meeting.",
@@ -44,17 +52,21 @@ func (Demo) Fetch(_ context.Context, _ time.Time) ([]model.Item, error) {
 		"Review release notes draft":           "From: Jordi Mas <jordi@example.com>\nSubject: Release notes 4.2\n\nPlease review the release notes draft before Sunday.",
 		"Office closed on 24 December":         "From: Office <office@example.com>\nSubject: Office closed on 24 December\n\nThe office is closed on Christmas Eve.",
 	}
-	items := make([]model.Item, len(rows))
+	var items []model.Item
 	for i, r := range rows {
-		items[i] = model.Item{
-			ID: fmt.Sprintf("demo:%d", i), Source: r.src, Kind: r.kind, Title: r.title,
+		if r.part != d.Part {
+			continue
+		}
+		it := model.Item{
+			ID: fmt.Sprint(i), Kind: r.kind, Title: r.title,
 			Status: r.status, Priority: r.prio, Due: r.due, UpdatedAt: time.Now().Add(-time.Duration(i) * time.Hour),
-			URL: "https://example.com/" + r.src, Inferred: r.inferred, Detail: mailDetail[r.title],
-			Stage: demoStage(r.src, r.kind, r.status),
+			URL: "https://example.com/" + r.part, Inferred: r.inferred, Detail: mailDetail[r.title],
+			Stage: demoStage(r.kind, r.status),
 		}
-		if r.src == model.SourceMail {
-			items[i].Ref = fmt.Sprintf("demothread%d", i)
+		if r.part == "mail" {
+			it.Ref = fmt.Sprintf("demothread%d", i)
 		}
+		items = append(items, it)
 	}
 	return items, nil
 }
@@ -85,16 +97,14 @@ func (Demo) Details(_ context.Context, id string) (Details, error) {
 	}, nil
 }
 
-func demoStage(src, kind, status string) string {
+func demoStage(kind, status string) string {
 	switch {
 	case status == "Done":
 		return model.StageDone
-	case kind == model.KindPRMine || status == "In Progress":
+	case kind == model.KindChange || status == "In Progress":
 		return model.StageDoing
-	case src == model.SourceJira || kind == model.KindPRReview || src == model.SourceMail:
-		return model.StageTodo
 	}
-	return ""
+	return model.StageTodo
 }
 
 // MarkRead pretends to mark a thread read, for trying the I key.

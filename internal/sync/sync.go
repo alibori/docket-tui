@@ -19,8 +19,10 @@ type Result struct {
 	Err    error
 }
 
-func Run(ctx context.Context, st *store.Store, src sources.Source) Result {
-	name := src.Name()
+// Run fetches inst and stores its items under its name: Source = name and
+// ID = name + ":" + the source's own id.
+func Run(ctx context.Context, st *store.Store, inst sources.Instance) Result {
+	name := inst.Name
 	states, err := st.Syncs()
 	if err != nil {
 		return Result{Source: name, Err: err}
@@ -28,9 +30,10 @@ func Run(ctx context.Context, st *store.Store, src sources.Source) Result {
 	since := states[name].Last
 	start := time.Now()
 
-	items, err := src.Fetch(ctx, since)
+	items, err := inst.Src.Fetch(ctx, since)
 	for i := range items { // outside text: no terminal escapes on screen
 		items[i] = model.CleanItem(items[i])
+		items[i].Source, items[i].ID = name, name+":"+items[i].ID
 	}
 	if err == nil {
 		err = st.Replace(name, items)

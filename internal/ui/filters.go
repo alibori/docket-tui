@@ -19,23 +19,30 @@ type preset struct {
 }
 
 // Reusable checks.
-func notFinishedJira(m Model, it model.Item) bool {
+
+// notFinished hides issues that are done, or in a status their source's
+// hide_statuses lists.
+func notFinished(m Model, it model.Item) bool {
+	if it.Kind != model.KindIssue {
+		return true
+	}
+	in, _ := m.inst(it.Source)
 	status := strings.TrimSuffix(it.Status, sources.SprintEndNote)
-	return it.Source != model.SourceJira || !slices.ContainsFunc(m.cfg.Jira.HideStatuses, func(s string) bool {
+	return it.Stage != model.StageDone && !slices.ContainsFunc(in.HideStatuses, func(s string) bool {
 		return strings.EqualFold(s, status)
 	})
 }
 
 func needsMe(_ Model, it model.Item) bool {
-	switch {
-	case it.Kind == model.KindNeedsReply, it.Kind == model.KindPRReview:
+	switch it.Kind {
+	case model.KindReview:
 		return true
-	case it.Kind == model.KindPRMine:
-		return it.Priority >= 3 // failing CI or changes requested
-	case it.Source == model.SourceJira:
-		return it.Priority >= 4 // High or Highest
+	case model.KindMessage:
+		return it.Status == model.AskReply
+	case model.KindChange:
+		return it.Priority >= 3 // failing checks or changes requested
 	}
-	return false
+	return it.Priority >= 4 // High or Highest
 }
 
 func overdueOrToday(m Model, it model.Item) bool {
@@ -49,27 +56,27 @@ func inProgress(_ Model, it model.Item) bool { return it.Stage == model.StageDoi
 // tabPresets are the filters each tab offers in the f popup.
 var tabPresets = [tabCount][]preset{
 	tabAgenda: {
-		{"Hide finished Jira", "", true, notFinishedJira},
-		{"Needs me", "mail to answer, review requests, your PRs that need work, High Jira", false, needsMe},
+		{"Hide finished", "", true, notFinished},
+		{"Needs me", "messages to answer, review requests, your changes that need work, High issues", false, needsMe},
 		{"Overdue + today", "only what is late or due today", false, overdueOrToday},
-		{"In progress", "Jira issues in progress and your open PRs", false, inProgress},
+		{"In progress", "issues in progress and your open changes", false, inProgress},
 		{"Has due date", "hide items without a due date", false, hasDue},
 	},
-	tabJira: {
-		{"Hide finished", "", true, notFinishedJira},
-		{"In progress", "only issues Jira counts as in progress", false, inProgress},
+	tabIssues: {
+		{"Hide finished", "", true, notFinished},
+		{"In progress", "only issues their tracker counts as in progress", false, inProgress},
 		{"High priority", "only High and Highest", false, func(_ Model, it model.Item) bool { return it.Priority >= 4 }},
 		{"Has due date", "hide issues without a due date", false, hasDue},
 		{"Overdue + today", "only what is late or due today", false, overdueOrToday},
 	},
-	tabGitHub: {
-		{"Needs me", "review requests and your PRs that need work", false, needsMe},
-		{"Hide drafts", "hide your draft PRs", false, func(_ Model, it model.Item) bool { return !strings.HasPrefix(it.Status, "draft") }},
-		{"CI failing", "only PRs whose checks fail", false, func(_ Model, it model.Item) bool { return strings.Contains(it.Status, "CI ✗") }},
+	tabCode: {
+		{"Needs me", "review requests and your changes that need work", false, needsMe},
+		{"Hide drafts", "hide your drafts", false, func(_ Model, it model.Item) bool { return !strings.HasPrefix(it.Status, "draft") }},
+		{"CI failing", "only changes whose checks fail", false, func(_ Model, it model.Item) bool { return strings.Contains(it.Status, "CI ✗") }},
 	},
-	tabMail: {
-		{"Needs me", "only mail Claude thinks needs a reply or a task", false, func(_ Model, it model.Item) bool { return it.Kind != model.KindFYI }},
-		{"Has due date", "only mail with a deadline", false, hasDue},
+	tabInbox: {
+		{"Needs me", "only messages that ask for a reply or a task", false, func(_ Model, it model.Item) bool { return it.Status != "" }},
+		{"Has due date", "only messages with a deadline", false, hasDue},
 		{"Overdue + today", "only what is late or due today", false, overdueOrToday},
 	},
 }
@@ -90,15 +97,23 @@ func (m Model) aboutPreset(i int) string {
 	if p.about != "" {
 		return p.about
 	}
-	if len(m.cfg.Jira.HideStatuses) == 0 {
-		return "no statuses set (press s)"
+	var hidden []string
+	for _, in := range m.srcs {
+		for _, s := range in.HideStatuses {
+			if !slices.Contains(hidden, s) {
+				hidden = append(hidden, s)
+			}
+		}
 	}
-	return "hides " + strings.Join(m.cfg.Jira.HideStatuses, ", ")
+	if len(hidden) == 0 {
+		return "hides done issues"
+	}
+	return "hides done issues and " + strings.Join(hidden, ", ")
 }
 
 // passes reports whether it passes the text filter and tab t's presets.
 func (m Model) passes(t tabKind, it model.Item) bool {
-	if !m.matches(it) || (t == tabAgenda && it.Kind == model.KindFYI) { // the Agenda is for things to do
+	if !m.matches(it) || (t == tabAgenda && it.Kind == model.KindMessage && it.Status == "") { // the Agenda is for things to do
 		return false
 	}
 	for i, p := range tabPresets[t] {

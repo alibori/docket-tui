@@ -14,21 +14,28 @@ import (
 
 type tabKind int
 
+// Tabs list items by kind, whichever source they come from.
 const (
 	tabAgenda tabKind = iota
-	tabJira
-	tabGitHub
-	tabMail
+	tabIssues
+	tabCode
+	tabInbox
 	tabCount
 )
 
 var (
-	tabTitles = [tabCount]string{"Agenda", "Jira", "GitHub", "Mail"}
-	// tabSource is the source a tab lists; "" = all (Agenda).
-	tabSource = [tabCount]string{"", model.SourceJira, model.SourceGitHub, model.SourceMail}
+	tabTitles = [tabCount]string{"Agenda", "Issues", "Code", "Inbox"}
+	// tabKinds are the kinds a tab lists; nil = all (Agenda).
+	tabKinds = [tabCount][]string{nil, {model.KindIssue}, {model.KindReview, model.KindChange}, {model.KindMessage}}
 )
 
-// cell is one column of a list row; w = 0 takes the remaining width.
+// inTab reports whether it belongs to tab t.
+func inTab(t tabKind, it model.Item) bool {
+	return tabKinds[t] == nil || slices.Contains(tabKinds[t], it.Kind)
+}
+
+// cell is one column of a list row; w = 0 takes the remaining width, and a
+// cell with w < 0 is left out.
 type cell struct {
 	text string
 	w    int
@@ -37,6 +44,7 @@ type cell struct {
 
 // listLine renders an item row: selection bar, marker, then the cells.
 func (m Model) listLine(it model.Item, w int, sel bool, cells ...cell) string {
+	cells = slices.DeleteFunc(cells, func(c cell) bool { return c.w < 0 })
 	fixed := 4 // bar/indent, marker, space
 	for _, c := range cells {
 		fixed += c.w
@@ -109,12 +117,16 @@ func (m Model) emptyNote() []string {
 func (m Model) sourceSections() []section {
 	vis := m.visible()
 	switch m.tab {
-	case tabJira:
-		return jiraSections(vis, m.cfg.Jira.StatusOrder)
-	case tabGitHub:
+	case tabIssues:
+		var order []string
+		for _, in := range m.srcs {
+			order = append(order, in.StatusOrder...)
+		}
+		return statusSections(vis, order)
+	case tabCode:
 		var review, mine []model.Item
 		for _, it := range vis {
-			if it.Kind == model.KindPRReview {
+			if it.Kind == model.KindReview {
 				review = append(review, it)
 			} else {
 				mine = append(mine, it)
@@ -123,18 +135,18 @@ func (m Model) sourceSections() []section {
 		sortItems(review)
 		sortItems(mine)
 		return []section{{title: "Review requested", items: review, empty: "No one is waiting for your review."},
-			{title: "Your pull requests", items: mine, empty: "No open pull requests."}}
-	case tabMail: // like an inbox: newest first
+			{title: "Yours", items: mine, empty: "None of yours open."}}
+	case tabInbox: // like a mail inbox: newest first
 		slices.SortStableFunc(vis, func(a, b model.Item) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
-		return []section{{title: "Unread", items: vis, empty: "No unread mail."}}
+		return []section{{title: "Unread", items: vis, empty: "Nothing unread."}}
 	}
 	return nil
 }
 
-// jiraSections: one section per status, in-progress statuses first, then
+// statusSections: one section per status, in-progress statuses first, then
 // to-do ones, then the rest; within each, the statuses in order first (in
 // that order), then alphabetically. Issues by priority, then due date.
-func jiraSections(items []model.Item, order []string) []section {
+func statusSections(items []model.Item, order []string) []section {
 	byStatus := map[string][]model.Item{}
 	stage := map[string]string{}
 	for _, it := range items {
@@ -184,37 +196,55 @@ func (m Model) sourceView(w, h int) string {
 		return strings.Join(m.noData(), "\n")
 	}
 	switch m.tab {
-	case tabJira:
+	case tabIssues:
 		return m.sectionsView(m.sourceSections(), w, h, func(it model.Item, sel bool) []string {
-			prio := ""
-			if it.Priority > 0 && it.Priority < len(jiraPriorities) {
-				prio = jiraPriorities[it.Priority]
-			}
-			return []string{m.listLine(it, w, sel, m.titleCell(it), cell{prio, 9, m.st.soft}, m.dueCell(it))}
+			return []string{m.listLine(it, w, sel, m.srcCell(it), m.titleCell(it), cell{priorityName(it.Priority), 9, m.st.soft}, m.dueCell(it))}
 		})
-	case tabGitHub:
+	case tabCode:
 		return m.sectionsView(m.sourceSections(), w, h, func(it model.Item, sel bool) []string {
-			return []string{m.listLine(it, w, sel, m.titleCell(it), cell{it.Status, min(30, w/4), m.st.soft},
+			return []string{m.listLine(it, w, sel, m.srcCell(it), m.titleCell(it), cell{it.Status, min(30, w/4), m.st.soft},
 				cell{ago(it.UpdatedAt, m.now), 10, m.st.muted})}
 		})
-	default: // mail: one row per thread, like Gmail
+	default: // messages: one row per thread, like a mail inbox
 		return m.sectionsView(m.sourceSections(), w, h, func(it model.Item, sel bool) []string {
 			from, subject, summary := mailParts(it.Detail)
 			sender, subj := m.st.text, m.st.soft
-			if it.Kind != model.KindFYI { // needs you: stands out like unread in Gmail
+			if it.Status != "" { // asks something of you: stands out like unread mail
 				sender, subj = m.st.title, m.st.text
 			}
-			return []string{m.listLine(it, w, sel, cell{from, min(20, w/5), sender},
+			return []string{m.listLine(it, w, sel, m.srcCell(it), cell{cmpOr(from, it.Title), min(20, w/5), sender},
 				cell{cmpOr(subject, it.Title), min(34, w/4), subj}, cell{summary, 0, m.st.muted},
 				m.mailTag(it), cell{mailDate(it.UpdatedAt, m.now), 7, m.st.muted})}
 		})
 	}
 }
 
+// srcCell names an item's source, when the tab shows more than one.
+func (m Model) srcCell(it model.Item) cell {
+	n := 0
+	for _, in := range m.srcs {
+		if slices.ContainsFunc(m.items, func(o model.Item) bool { return o.Source == in.Name && inTab(m.tab, o) }) {
+			n++
+		}
+	}
+	if n < 2 {
+		return cell{w: -1}
+	}
+	return cell{m.label(it.Source), 9, m.st.src(it.Source)}
+}
+
+// priorityName names the 1..5 priority scale (Lowest … Highest).
+func priorityName(p int) string {
+	if names := []string{"", "Lowest", "Low", "Medium", "High", "Highest"}; p > 0 && p < len(names) {
+		return names[p]
+	}
+	return ""
+}
+
 // mailTag says why a mail needs you, with its deadline: "reply · Fri 19".
 func (m Model) mailTag(it model.Item) cell {
-	tag := map[string]string{model.KindNeedsReply: "reply", model.KindTask: "task"}[it.Kind]
-	st := m.st.src(model.SourceMail)
+	tag := map[string]string{model.AskReply: "reply", model.AskTask: "task"}[it.Status]
+	st := m.st.src(it.Source)
 	if m.marking[it.ID] {
 		tag = "marking read…"
 	} else if m.drafting[it.ID] {
@@ -281,34 +311,30 @@ func mailParts(detail string) (from, subject, summary string) {
 	return from, subject, summary
 }
 
-// sourceItems are all items of the current tab's source, before filters.
+// sourceItems are all items of the current tab, before filters.
 func (m Model) sourceItems() []model.Item {
 	var out []model.Item
 	for _, it := range m.items {
-		if it.Source == tabSource[m.tab] {
+		if inTab(m.tab, it) {
 			out = append(out, it)
 		}
 	}
 	return out
 }
 
-// noData explains a source tab with nothing in it at all.
+// noData explains a tab with nothing in it at all.
 func (m Model) noData() []string {
 	key := func(k string) string { return m.st.key.Render(k) }
 	soft := m.st.soft.Render
-	switch m.tab {
-	case tabJira:
-		if !m.cfg.Jira.Enabled() {
-			return []string{"", " " + soft("Jira isn't connected. Press ") + key("s") + soft(" to add your Jira URL, email and token.")}
-		}
-		return []string{"", " " + soft("No issues match your JQL. Press ") + key("r") + soft(" to refresh.")}
-	case tabGitHub:
-		return []string{"", " " + soft("No open pull requests and no review requests. ") + key("r") + soft(" refreshes.")}
+	what := map[tabKind]string{tabIssues: "issues", tabCode: "pull or merge requests", tabInbox: "unread messages"}[m.tab]
+	var names []string
+	for _, in := range m.srcs {
+		names = append(names, in.Label)
 	}
-	every := m.cfg.Claude.IntervalMinutes
-	when := fmt.Sprintf("Claude checks your unread mail every %d minutes; ", every)
-	if every <= 0 {
-		when = "Claude checks your unread mail when you press R; "
+	if len(names) == 0 {
+		return []string{"", " " + soft("No sources yet. Press ") + key("s") + soft(" to add one.")}
 	}
-	return []string{"", " " + soft("No unread mail in your inbox."), " " + soft(when) + key("R") + soft(" checks now.")}
+	lines := []string{"", " " + soft("No "+what+" from "+strings.Join(names, ", ")+". Press ") + key("r") + soft(" to refresh, ") +
+		key("R") + soft(" to include on-demand sources.")}
+	return append(lines, " "+soft("Sources that don't list "+what+" never show here; ")+key("s")+soft(" adds one that does."))
 }

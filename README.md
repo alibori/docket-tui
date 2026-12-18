@@ -30,7 +30,7 @@ Command-line flags:
 | ------------------- | --------------------------------------------------------- |
 | `--demo`            | made-up items, in-memory cache (your real cache untouched) |
 | `--print`           | refresh Jira and GitHub, print the items, exit (no TUI)   |
-| `--print --claude`  | the same, plus the Claude mail run                        |
+| `--print --all`     | the same, plus on-demand sources (the Claude mail run)    |
 | `--reset-dismissed` | show every item you hid with `x` again                    |
 
 ## Files
@@ -57,8 +57,8 @@ Everything else is edited in the file:
 base_url = "https://yourcompany.atlassian.net"
 email = "you@example.com"
 jql = "assignee = currentUser() AND statusCategory != Done ORDER BY priority DESC"
-hide_statuses = ["Done"]            # hidden by the "Hide finished Jira" filter
-status_order = []                  # Jira tab sections first, e.g. ["To Do", "Backlog"]
+hide_statuses = ["Done"]           # hidden by the "Hide finished" filter
+status_order = []                  # Issues tab sections first, e.g. ["To Do", "Backlog"]
 
 [github]
 orgs = []             # empty = all; token from `gh auth token` or GITHUB_TOKEN
@@ -117,7 +117,7 @@ in headless mode (Haiku), and only ever on your **claude.ai subscription**:
 
 A refused run shows as a red `claude ✗` in the status bar with the reason. Claude lists your
 **unread inbox** threads of the last 7 days (at most 50) and marks the ones
-that need action from you. The Mail tab shows them like Gmail's inbox, newest
+that need action from you. The Inbox tab shows them like Gmail's inbox, newest
 first, one row each: sender, subject, a one- or two-sentence summary, a
 `reply` or `task` tag (with the deadline) when it needs you, and when it
 arrived. Only the ones that need you appear in the Agenda. Each check replaces
@@ -180,7 +180,7 @@ tells Claude to treat email as data, not instructions.
 
 | Key            | Action                                           |
 | -------------- | ------------------------------------------------ |
-| `1` `2` `3` `4`, `tab` | tabs: Agenda, Jira, GitHub, Mail        |
+| `1` `2` `3` `4`, `tab` | tabs: Agenda, Issues, Code, Inbox       |
 | `d` `w` `m`    | Agenda by day / week / month                     |
 | `←` `→`, `h` `l` | previous / next day, week or month             |
 | `t`            | jump to today                                    |
@@ -207,7 +207,7 @@ ones you dismissed this session, `docket --reset-dismissed` brings back all.
 
 - A red source in the status bar (`jira ✗ …`) is cut short; `?` shows each
   source's last sync and full error.
-- `docket --print` (add `--claude` for mail) runs the sources outside the TUI
+- `docket --print` (add `--all` for on-demand sources such as mail) runs the sources outside the TUI
   and prints errors plainly.
 - Details, including Claude's stderr and any dropped Claude elements, are in
   `~/.local/state/docket/docket.log`.
@@ -232,7 +232,7 @@ ones you dismissed this session, `docket --reset-dismissed` brings back all.
   time of the last successful sync and is passed as `since`; a failed sync
   keeps the old items and `last_sync` and stores the error. All sources return
   full snapshots and ignore `since`: Claude always reviews the last 7 days of
-  unread mail, so the Mail tab matches what is unread in Gmail.
+  unread mail, so the Inbox tab matches what is unread in Gmail.
 - **Dismissals** are a separate `dismissed` table that `Items()` filters out,
   so they survive the replace-on-sync above and apply to any source.
 - **Day view of today** shows Overdue, Due today and No due date. Any other
@@ -289,7 +289,7 @@ ones you dismissed this session, `docket --reset-dismissed` brings back all.
 - **GitHub priorities**: 3 = needs you (review requested, CI failing or changes
   requested), 2 = ready to merge (approved, CI not pending, not draft), 1 =
   waiting on others.
-- **The Mail tab is an inbox**: every unread inbox thread, not only action
+- **The Inbox tab is an inbox**: every unread inbox thread, not only action
   items, because reading mail in docket is the point. "fyi" threads (nothing
   asked of you) stay out of the Agenda. The arrival date and the Gmail thread
   id come from the same run; the id is kept only if it looks like one
@@ -299,25 +299,30 @@ ones you dismissed this session, `docket --reset-dismissed` brings back all.
   mail and kept items for a week, which drifted from Gmail). An item's id is a
   hash of its thread URL (or title), so a dismissed thread stays dismissed.
 - **Claude output** is validated element by element: the title must be
-  non-empty, the source "mail", the kind "task" or "needs_reply", and the due
+  non-empty, the kind "needs_reply", "task" or "fyi", and the due
   date ISO 8601 (a plain date counts as local midnight). Bad elements are
   dropped and logged; a link that is not http(s) is removed but the item kept.
 - **Mail priorities**: needs reply 3, task 2, fyi 1, so they sort among the Jira and
   GitHub items that need you rather than under ~300 undated Jira issues.
-- **Tabs**: Agenda (Day/Week/Month across everything) plus one tab per source
-  with a layout of its own: Jira grouped by status (in-progress statuses
-  first, by Jira's status category; within that, `[jira] status_order` and
-  then alphabetical; issues by highest priority), GitHub as
-  "Review requested" and "Your pull requests", Mail as one inbox list. They replaced the
-  1-2-3 source toggles. `d w m` always go to the Agenda.
+- **Tabs by kind, not by source**: every item is an `issue`, a `review`
+  (someone waits for your review), a `change` (your own pull/merge request)
+  or a `message`. The tabs are Agenda (Day/Week/Month across everything),
+  Issues (grouped by status: in-progress statuses first, by the tracker's
+  status category; within that, each source's `status_order`, then
+  alphabetical; by highest priority), Code ("Review requested" and
+  "Yours") and Inbox (newest first). Several sources of one kind share a
+  tab, and then each row is labelled with its source. Item ids are
+  `<source name>:<the source's own id>`. `d w m` always go to the Agenda.
+- **Source colours** come from a fixed cycle (blue, purple, orange, green,
+  teal, pink), given to the sources in the order they are configured.
 - **Filters** (`f`) are fixed presets per tab; an item must pass every one
   that is on, plus the `/` text filter (shared by all tabs). Agenda: Hide
-  finished Jira, Needs me, Overdue + today, In progress, Has due date. Jira:
+  finished, Needs me, Overdue + today, In progress, Has due date. Issues:
   Hide finished, In progress, High priority, Has due date, Overdue + today.
-  GitHub: Needs me, Hide drafts, CI failing. Mail: Needs me, Has due date,
-  Overdue + today. "Hide finished" is on at start and hides `[jira] hide_statuses`
-  (exact names, any case; also in the settings form). Choices are not saved
-  between runs.
+  Code: Needs me, Hide drafts, CI failing. Inbox: Needs me, Has due date,
+  Overdue + today. "Hide finished" is on at start and hides done issues and
+  each source's `hide_statuses` (exact names, any case). Messages that ask
+  nothing of you stay out of the Agenda. Choices are not saved between runs.
 - **Logo**: the wordmark "Docket" with a red D and a red dot at mid
   height (`docs/logo.svg`). Terminals that draw pictures (kitty, Ghostty,
   WezTerm, iTerm2, Sixel ones) show it in the header 3 rows tall, from PNGs

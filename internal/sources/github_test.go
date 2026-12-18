@@ -66,11 +66,11 @@ func TestGitHubFetch(t *testing.T) {
 		id, kind, status string
 		prio             int
 	}{
-		{"gh:acme/api#412", model.KindPRReview, "review requested", 3},
-		{"gh:acme/web#88", model.KindPRMine, "CI ✓ · approved", 2},
-		{"gh:acme/app#301", model.KindPRMine, "CI ✗ · changes requested", 3},
-		{"gh:acme/app#302", model.KindPRMine, "draft · CI … · review pending", 1},
-		{"gh:acme/app#303", model.KindPRMine, "state unknown", 1},
+		{"acme/api#412", model.KindReview, "review requested", 3},
+		{"acme/web#88", model.KindChange, "CI ✓ · approved", 2},
+		{"acme/app#301", model.KindChange, "CI ✗ · changes requested", 3},
+		{"acme/app#302", model.KindChange, "draft · CI … · review pending", 1},
+		{"acme/app#303", model.KindChange, "state unknown", 1},
 	}
 	if len(items) != len(want) {
 		t.Errorf("got %d items, want %d: %+v", len(items), len(want), items)
@@ -85,17 +85,17 @@ func TestGitHubFetch(t *testing.T) {
 			t.Errorf("%s: kind=%q status=%q prio=%d, want %q %q %d", w.id, it.Kind, it.Status, it.Priority, w.kind, w.status, w.prio)
 		}
 		wantStage := model.StageDoing
-		if w.kind == model.KindPRReview {
+		if w.kind == model.KindReview {
 			wantStage = model.StageTodo
 		}
 		if it.Stage != wantStage {
 			t.Errorf("%s: stage %q, want %q", w.id, it.Stage, wantStage)
 		}
-		if it.Source != model.SourceGitHub || it.Due != nil || it.Inferred {
+		if it.Due != nil || it.Inferred {
 			t.Errorf("%s: bad source/due/inferred: %+v", w.id, it)
 		}
 	}
-	rl := byID["gh:acme/api#412"]
+	rl := byID["acme/api#412"]
 	if rl.Title != "acme/api#412 Add rate limiting middleware" || rl.URL != "https://github.com/acme/api/pull/412" ||
 		!rl.UpdatedAt.Equal(time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)) {
 		t.Errorf("mapping: %+v", rl)

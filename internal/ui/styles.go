@@ -12,8 +12,8 @@ import (
 // background stays as the ground; we never paint it.
 type palette struct {
 	fg, fgSoft, muted, line, selBg, accent color.Color
-	// Source accents: one category accent per source.
-	source map[string]color.Color
+	// Source colours, given to the configured sources in order.
+	sources []color.Color
 }
 
 func newPalette(isDark bool) palette {
@@ -26,26 +26,37 @@ func newPalette(isDark bool) palette {
 		line:   ld(c("#e4e4e7"), c("#343434")), // rules and borders
 		selBg:  ld(c("#f3f3f3"), c("#1f1f21")), // selected row
 		accent: c("#e93f40"),                   // active view, today, errors
-		source: map[string]color.Color{
-			model.SourceJira:   c("#4169e2"), // blue
-			model.SourceGitHub: c("#8b5bd6"), // purple
-			model.SourceMail:   c("#e49024"), // orange
+		sources: []color.Color{
+			c("#4169e2"), // blue
+			c("#8b5bd6"), // purple
+			c("#e49024"), // orange
+			ld(c("#1f8a4c"), c("#3fbf74")), // green
+			ld(c("#0e7c86"), c("#2fb5c0")), // teal
+			ld(c("#c2337a"), c("#e86aa6")), // pink
 		},
 	}
 }
 
 type styles struct {
 	t                                  palette
+	srcColor                           map[string]color.Color // by source name
 	text, soft, muted, title, selected lipgloss.Style
 	err, active, inactive, box         lipgloss.Style
 	today, key                         lipgloss.Style
 }
 
-func newStyles(isDark bool) styles {
+// newStyles builds the styles; names are the configured sources, in order,
+// which get the source colours in turn.
+func newStyles(isDark bool, names []string) styles {
 	t := newPalette(isDark)
 	s := lipgloss.NewStyle()
+	src := map[string]color.Color{}
+	for i, n := range names {
+		src[n] = t.sources[i%len(t.sources)]
+	}
 	return styles{
 		t:        t,
+		srcColor: src,
 		text:     s.Foreground(t.fg),
 		soft:     s.Foreground(t.fgSoft),
 		muted:    s.Foreground(t.muted),
@@ -61,7 +72,7 @@ func newStyles(isDark bool) styles {
 }
 
 func (s styles) src(source string) lipgloss.Style {
-	return lipgloss.NewStyle().Foreground(s.t.source[source])
+	return lipgloss.NewStyle().Foreground(s.srcColor[source])
 }
 
 // marker is the per-item glyph: a source-coloured dot, or ✦ for items

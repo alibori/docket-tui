@@ -24,8 +24,6 @@ type Jira struct {
 	looked      bool
 }
 
-func (*Jira) Name() string { return "jira" }
-
 // Fetch returns the full current set; since is ignored so issues that leave
 // the JQL (done, reassigned) disappear.
 func (j *Jira) Fetch(ctx context.Context, _ time.Time) ([]model.Item, error) {
@@ -123,8 +121,7 @@ func (j *Jira) item(is jiraIssue) (model.Item, error) {
 	}
 
 	it := model.Item{
-		ID:     "jira:" + is.Key,
-		Source: model.SourceJira,
+		ID:     is.Key,
 		Kind:   model.KindIssue,
 		Title:  is.Key + " " + f.Summary,
 		Status: f.Status.Name,

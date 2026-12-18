@@ -15,11 +15,14 @@ import (
 
 const jiraShownComments = 3
 
+// jiraKey matches issue keys like PROJ-123 (they go into a URL path).
+var jiraKey = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*-[0-9]+$`)
+
 // Details fetches one issue's description, last comments and context.
 func (j *Jira) Details(ctx context.Context, id string) (Details, error) {
-	key, ok := strings.CutPrefix(id, "jira:")
-	if !ok {
-		return Details{}, fmt.Errorf("not a Jira item: %s", id)
+	key := id
+	if !jiraKey.MatchString(key) {
+		return Details{}, fmt.Errorf("not a Jira issue key: %s", id)
 	}
 	if err := j.setup(ctx); err != nil {
 		return Details{}, err

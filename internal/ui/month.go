@@ -56,9 +56,9 @@ func (m Model) monthView(w, h int) string {
 				num = m.st.text.Render(" " + num)
 			}
 			var badges []string
-			for _, src := range model.Sources {
-				if n := counts[day.Format("2006-01-02")][src]; n > 0 {
-					badges = append(badges, m.st.src(src).Render(fmt.Sprintf("●%d", n)))
+			for _, in := range m.srcs {
+				if n := counts[day.Format("2006-01-02")][in.Name]; n > 0 {
+					badges = append(badges, m.st.src(in.Name).Render(fmt.Sprintf("●%d", n)))
 				}
 			}
 			cells = append(cells, cell.Render(num+"\n "+strings.Join(badges, " ")))

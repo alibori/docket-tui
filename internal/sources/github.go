@@ -27,8 +27,6 @@ type GitHub struct {
 	BaseURL string
 }
 
-func (GitHub) Name() string { return "github" }
-
 func githubToken(ctx context.Context) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -74,7 +72,7 @@ func (g GitHub) Fetch(ctx context.Context, _ time.Time) ([]model.Item, error) {
 
 	var items []model.Item
 	for _, is := range toReview {
-		it := prItem(is, model.KindPRReview)
+		it := prItem(is, model.KindReview)
 		it.Stage = model.StageTodo
 		it.Status, it.Priority = "review requested", 3 // someone is waiting on me
 		items = append(items, it)
@@ -86,7 +84,7 @@ func (g GitHub) Fetch(ctx context.Context, _ time.Time) ([]model.Item, error) {
 	eg.SetLimit(6)
 	for i, is := range mine {
 		eg.Go(func() error {
-			it := prItem(is, model.KindPRMine)
+			it := prItem(is, model.KindChange)
 			it.Stage = model.StageDoing // my open PR: work in progress
 			st, err := fetchPRState(ectx, c, is)
 			if err != nil {
@@ -132,8 +130,7 @@ func prItem(is *github.Issue, kind string) model.Item {
 	owner, repo := repoOf(is)
 	ref := fmt.Sprintf("%s/%s#%d", owner, repo, is.GetNumber())
 	return model.Item{
-		ID:        "gh:" + ref,
-		Source:    model.SourceGitHub,
+		ID:        ref,
 		Kind:      kind,
 		Title:     ref + " " + is.GetTitle(),
 		UpdatedAt: is.GetUpdatedAt().Time,

@@ -79,10 +79,10 @@ func TestJiraFetch(t *testing.T) {
 		id, title, status, due string
 		prio                   int
 	}{
-		{"jira:PROJ-1", "PROJ-1 Fix login redirect loop", "In Progress", "2026-12-20", 4}, // due date wins over sprint
-		{"jira:PROJ-2", "PROJ-2 Export invoices as CSV", "To Do · sprint end", time.Date(2026, 12, 22, 8, 0, 0, 0, time.UTC).In(time.Local).Format("2006-01-02"), 3},
-		{"jira:PROJ-3", "PROJ-3 Upgrade the framework", "Backlog", "-", 0},                      // no priority, no sprint
-		{"jira:OPS-9", "OPS-9 Rotate staging certificates", "Selected for Development", "-", 0}, // custom priority, future sprint only
+		{"PROJ-1", "PROJ-1 Fix login redirect loop", "In Progress", "2026-12-20", 4}, // due date wins over sprint
+		{"PROJ-2", "PROJ-2 Export invoices as CSV", "To Do · sprint end", time.Date(2026, 12, 22, 8, 0, 0, 0, time.UTC).In(time.Local).Format("2006-01-02"), 3},
+		{"PROJ-3", "PROJ-3 Upgrade the framework", "Backlog", "-", 0},                      // no priority, no sprint
+		{"OPS-9", "OPS-9 Rotate staging certificates", "Selected for Development", "-", 0}, // custom priority, future sprint only
 	}
 	for i, w := range want {
 		it := items[i]
@@ -90,8 +90,8 @@ func TestJiraFetch(t *testing.T) {
 			t.Errorf("item %d = {%s %q %q due=%s p%d}, want {%s %q %q due=%s p%d}",
 				i, it.ID, it.Title, it.Status, day(i), it.Priority, w.id, w.title, w.status, w.due, w.prio)
 		}
-		if it.Source != "jira" || it.Kind != "issue" || it.Inferred {
-			t.Errorf("%s: source/kind/inferred = %s/%s/%v", it.ID, it.Source, it.Kind, it.Inferred)
+		if it.Kind != "issue" || it.Inferred {
+			t.Errorf("%s: kind/inferred = %s/%v", it.ID, it.Kind, it.Inferred)
 		}
 	}
 	if items[0].Stage != "doing" || items[1].Stage != "todo" || items[2].Stage != "" {
@@ -129,7 +129,7 @@ func TestJiraErrors(t *testing.T) {
 func TestJiraDetails(t *testing.T) {
 	srv := fakeJira(t)
 	j := &Jira{BaseURL: srv.URL, Email: "me@acme.com", Token: "secret", JQL: "assignee = currentUser()"}
-	d, err := j.Details(context.Background(), "jira:PROJ-1")
+	d, err := j.Details(context.Background(), "PROJ-1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ func TestJiraDetails(t *testing.T) {
 		d.Comments[1].Text != "Can you check\nthe cookie flags?" || d.Comments[2].Text != "Blocking the release." {
 		t.Errorf("comments = %d %+v", d.Total, d.Comments)
 	}
-	if _, err := j.Details(context.Background(), "gh:x/y#1"); err == nil {
+	if _, err := j.Details(context.Background(), "x/y#1"); err == nil {
 		t.Error("non-Jira id accepted")
 	}
 }

@@ -11,10 +11,6 @@ import (
 	"docket/internal/sources"
 )
 
-// jiraPriorities names the 1..5 Jira priorities; other sources' numbers are
-// only used for sorting, so they are not shown.
-var jiraPriorities = []string{"", "Lowest", "Low", "Medium", "High", "Highest"}
-
 // detailLines describes an item in w columns; used by the right panel and
 // the detail popup. Empty fields are left out.
 func (m Model) detailLines(it model.Item, w int) []string {
@@ -37,17 +33,17 @@ func (m Model) detailLines(it model.Item, w int) []string {
 			field("Due", due)
 		}
 	}
-	if it.Source == model.SourceJira && it.Priority > 0 && it.Priority < len(jiraPriorities) {
-		field("Priority", jiraPriorities[it.Priority])
+	if it.Kind == model.KindIssue {
+		field("Priority", priorityName(it.Priority))
 	}
-	if it.Source == model.SourceMail {
+	if it.Kind == model.KindMessage {
 		field("Received", ago(it.UpdatedAt, m.now))
 	} else if !it.UpdatedAt.IsZero() {
 		field("Updated", ago(it.UpdatedAt, m.now))
 	}
 	field("Link", it.URL)
 
-	lines := []string{m.st.marker(it) + " " + m.st.src(it.Source).Render(sourceLabels[it.Source]) + m.st.muted.Render(" · "+kindLabels[it.Kind]), ""}
+	lines := []string{m.st.marker(it) + " " + m.st.src(it.Source).Render(m.label(it.Source)) + m.st.muted.Render(" · "+kindLabel(it)), ""}
 	lines = append(lines, wrap(m.st.title, it.Title)...)
 	lines = append(lines, "")
 	lines = append(lines, fields...)
@@ -60,7 +56,7 @@ func (m Model) detailLines(it model.Item, w int) []string {
 	lines = append(lines, m.draftLines(it, w)...)
 	if it.Inferred {
 		lines = append(lines, "")
-		lines = append(lines, wrap(m.st.muted.Italic(true), "✦ Read by Claude from your mail. Check the original email before acting on it.")...)
+		lines = append(lines, wrap(m.st.muted.Italic(true), "✦ Read by AI from the original. Check it before acting on it.")...)
 	}
 	return lines
 }
@@ -95,7 +91,7 @@ func (m Model) mailContent(it model.Item, d sources.Details, w int) []string {
 			subject = f[1]
 		}
 	}
-	lines := []string{m.st.marker(it) + " " + m.st.src(it.Source).Render("Mail") + m.st.muted.Render(" · "+kindLabels[it.Kind]), ""}
+	lines := []string{m.st.marker(it) + " " + m.st.src(it.Source).Render(m.label(it.Source)) + m.st.muted.Render(" · "+kindLabel(it)), ""}
 	lines = append(lines, wrap(m.st.title, subject)...)
 	if n := len(d.Comments); n > 1 {
 		lines = append(lines, m.st.muted.Render(fmt.Sprintf("%d messages", n)))
@@ -119,7 +115,7 @@ func (m Model) mailContent(it model.Item, d sources.Details, w int) []string {
 			head += m.st.muted.Render(" · " + c.When.Local().Format("Mon 2 Jan 15:04"))
 		}
 		if c.Unread {
-			head += m.st.src(model.SourceMail).Render(" · unread")
+			head += m.st.src(it.Source).Render(" · unread")
 		}
 		if fold {
 			if !folded {
@@ -159,21 +155,21 @@ func (m Model) detailContent(w int) []string {
 	switch {
 	case !fetched:
 		return m.detailLines(it, w)
-	case e.loading && it.Source == model.SourceMail:
-		return append(m.detailLines(it, w), "", m.st.muted.Render("Claude is fetching the email from Gmail (10–60 s)…"))
+	case e.loading && it.Kind == model.KindMessage:
+		return append(m.detailLines(it, w), "", m.st.muted.Render("Fetching the message (an AI run can take up to a minute)…"))
 	case e.loading:
 		return append(m.detailLines(it, w), "", m.st.muted.Render("Loading description and comments…"))
-	case e.err != nil && it.Source == model.SourceMail:
-		return append(m.detailLines(it, w), "", m.st.err.Width(w).Render("Couldn't load the email: "+e.err.Error()))
+	case e.err != nil && it.Kind == model.KindMessage:
+		return append(m.detailLines(it, w), "", m.st.err.Width(w).Render("Couldn't load the message: "+e.err.Error()))
 	case e.err != nil:
 		return append(m.detailLines(it, w), "", m.st.err.Width(w).Render("Couldn't load the description and comments: "+e.err.Error()))
-	case it.Source == model.SourceMail:
+	case it.Kind == model.KindMessage:
 		return m.mailContent(it, e.d, w)
 	}
 
 	// Full view: what you came to read first, reference fields last.
 	wrap := func(st lipgloss.Style, s string) []string { return strings.Split(st.Width(w).Render(s), "\n") }
-	lines := []string{m.st.marker(it) + " " + m.st.src(it.Source).Render(sourceLabels[it.Source]) + m.st.muted.Render(" · "+kindLabels[it.Kind]), ""}
+	lines := []string{m.st.marker(it) + " " + m.st.src(it.Source).Render(m.label(it.Source)) + m.st.muted.Render(" · "+kindLabel(it)), ""}
 	lines = append(lines, wrap(m.st.title, it.Title)...)
 	var facts []string
 	if it.Status != "" {
@@ -186,8 +182,8 @@ func (m Model) detailContent(w int) []string {
 			facts = append(facts, m.st.text.Render("due "+it.Due.Format("Mon 2 Jan")))
 		}
 	}
-	if it.Priority > 0 && it.Priority < len(jiraPriorities) {
-		facts = append(facts, m.st.text.Render(jiraPriorities[it.Priority]+" priority"))
+	if p := priorityName(it.Priority); p != "" && it.Kind == model.KindIssue {
+		facts = append(facts, m.st.text.Render(p+" priority"))
 	}
 	if len(facts) > 0 {
 		lines = append(lines, strings.Join(facts, m.st.muted.Render(" · ")))
@@ -242,7 +238,7 @@ func (m Model) detailView(h int) string {
 	shown := lines[top:min(len(lines), top+page)]
 
 	hints := m.hint("o", "open in browser") + "  " + m.hint("x", "dismiss") + "  " + m.hint("esc", "close")
-	if it.Source == model.SourceMail {
+	if it.Kind == model.KindMessage {
 		hints = m.hint("o", "open in browser") + "  " + m.hint("D", "draft reply") + "  " + m.hint("I", "mark read") + "  " + m.hint("x", "done") + "  " + m.hint("esc", "close")
 		if e := m.details[it.ID]; len(e.d.Comments) > 1 && !e.loading {
 			hints += "  " + m.hint("e", map[bool]string{false: "expand all", true: "fold"}[m.expanded])

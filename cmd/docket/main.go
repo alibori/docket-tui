@@ -33,7 +33,7 @@ func run() error {
 	guardPin := flag.String("guard-pin", "", "internal: with --guard, tool=JSON: that tool only with exactly these input values")
 	demo := flag.Bool("demo", false, "show made-up items from an in-memory cache")
 	printOnly := flag.Bool("print", false, "refresh Jira and GitHub, print the items and exit (no TUI)")
-	withClaude := flag.Bool("claude", false, "with --print: also run the Claude mail extraction")
+	withAll := flag.Bool("all", false, "with --print: also run on-demand sources (like a Claude mail check)")
 	resetDismissed := flag.Bool("reset-dismissed", false, "show every item hidden with x again, then exit")
 	flag.Parse()
 	if *guard != "" {
@@ -98,7 +98,7 @@ func run() error {
 		return err
 	}
 	if *printOnly {
-		return printItems(st, opts.Sources(cfg), *withClaude)
+		return printItems(st, opts.Sources(cfg), *withAll)
 	}
 
 	// Quitting cancels ctx: a mail check (the claude process) or a Jira/GitHub
@@ -121,20 +121,24 @@ func run() error {
 }
 
 // buildSources returns a function building the enabled sources from a config.
-func buildSources(demo bool) func(config.Config) []sources.Source {
-	return func(cfg config.Config) []sources.Source {
+func buildSources(demo bool) func(config.Config) []sources.Instance {
+	return func(cfg config.Config) []sources.Instance {
 		if demo {
-			return []sources.Source{sources.Demo{}}
+			return sources.DemoInstances()
 		}
-		srcs := []sources.Source{sources.GitHub{Orgs: cfg.GitHub.Orgs}}
+		var srcs []sources.Instance
 		if j := cfg.Jira; j.Enabled() {
-			srcs = append(srcs, &sources.Jira{BaseURL: j.BaseURL, Email: j.Email, Token: j.APIToken, JQL: j.JQL})
+			srcs = append(srcs, sources.Instance{Name: "jira", Label: "Jira", HideStatuses: j.HideStatuses, StatusOrder: j.StatusOrder,
+				Src: &sources.Jira{BaseURL: j.BaseURL, Email: j.Email, Token: j.APIToken, JQL: j.JQL}})
 		}
+		srcs = append(srcs, sources.Instance{Name: "github", Label: "GitHub", Src: sources.GitHub{Orgs: cfg.GitHub.Orgs}})
 		if c := cfg.Claude; c.Enabled() {
 			env, prog, err := c.Split()
 			exe, err2 := os.Executable()
 			if err == nil && err2 == nil { // else Validate's notice / the log says why
-				srcs = append(srcs, sources.Claude{Program: prog, Env: env, Tools: c.AllowedTools, DraftTool: c.DraftTool, MarkReadTool: c.MarkReadTool, Dir: config.StateDir(), Guard: exe})
+				srcs = append(srcs, sources.Instance{Name: "mail", Label: "Mail", OnDemand: true,
+					Interval: time.Duration(c.IntervalMinutes) * time.Minute,
+					Src: sources.Claude{Program: prog, Env: env, Tools: c.AllowedTools, DraftTool: c.DraftTool, MarkReadTool: c.MarkReadTool, Dir: config.StateDir(), Guard: exe}})
 			} else if err2 != nil {
 				slog.Error("claude: cannot find own binary for the tool guard", "err", err2)
 			}
@@ -143,13 +147,14 @@ func buildSources(demo bool) func(config.Config) []sources.Source {
 	}
 }
 
-// printItems syncs the sources (Claude only if asked), then prints the cache.
-func printItems(st *store.Store, srcs []sources.Source, withClaude bool) error {
-	for _, src := range srcs {
-		if src.Name() == ui.ClaudeSource && !withClaude {
+// printItems syncs the sources (on-demand ones only if asked), then prints
+// the cache.
+func printItems(st *store.Store, srcs []sources.Instance, all bool) error {
+	for _, in := range srcs {
+		if in.OnDemand && !all {
 			continue
 		}
-		if r := docketsync.Run(context.Background(), st, src); r.Err != nil {
+		if r := docketsync.Run(context.Background(), st, in); r.Err != nil {
 			fmt.Fprintf(os.Stderr, "%s: %v\n", r.Source, r.Err)
 		} else {
 			fmt.Fprintf(os.Stderr, "%s: %d items\n", r.Source, r.Count)

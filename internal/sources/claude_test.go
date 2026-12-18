@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"docket/internal/model"
 )
 
 // outer wraps an answer like `claude -p --output-format json` does.
@@ -24,9 +26,9 @@ var now = time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
 
 func TestParseClaudeClean(t *testing.T) {
 	out := outer(`[
-	  {"title": "Reply to Marta about the Q1 estimate", "source": "mail", "kind": "needs_reply", "due": null, "url": "https://mail.google.com/mail/#all/abc",
+	  {"title": "Reply to Marta about the Q1 estimate", "kind": "needs_reply", "due": null, "url": "https://mail.google.com/mail/#all/abc",
 	   "from": "Marta Puig <marta@acme.com>", "subject": "Q1 estimate", "summary": "Marta needs the Q1 estimate before Friday's board meeting."},
-	  {"title": "Send signed NDA to legal", "source": "mail", "kind": "task", "due": "2026-12-19", "url": null}
+	  {"title": "Send signed NDA to legal", "kind": "task", "due": "2026-12-19", "url": null}
 	]`, false)
 	items, err := parseClaude(out, now)
 	if err != nil {
@@ -36,8 +38,8 @@ func TestParseClaudeClean(t *testing.T) {
 		t.Fatalf("items = %+v", items)
 	}
 	a, b := items[0], items[1]
-	if a.Kind != "needs_reply" || a.Status != "needs reply" || a.Priority != 3 || a.Due != nil ||
-		a.URL != "https://mail.google.com/mail/#all/abc" || !a.Inferred || a.Source != "mail" || !a.UpdatedAt.Equal(now) {
+	if a.Kind != model.KindMessage || a.Status != model.AskReply || a.Priority != 3 || a.Due != nil ||
+		a.URL != "https://mail.google.com/mail/#all/abc" || !a.Inferred || !a.UpdatedAt.Equal(now) {
 		t.Errorf("a = %+v", a)
 	}
 	if want := "From: Marta Puig <marta@acme.com>\nSubject: Q1 estimate\n\nMarta needs the Q1 estimate before Friday's board meeting."; a.Detail != want {
@@ -46,10 +48,10 @@ func TestParseClaudeClean(t *testing.T) {
 	if b.Detail != "" {
 		t.Errorf("b.Detail = %q", b.Detail)
 	}
-	if b.Kind != "task" || b.Priority != 2 || b.Due == nil || b.Due.Format("2006-01-02") != "2026-12-19" || b.Due.Location() != time.Local {
+	if b.Status != model.AskTask || b.Priority != 2 || b.Due == nil || b.Due.Format("2006-01-02") != "2026-12-19" || b.Due.Location() != time.Local {
 		t.Errorf("b = %+v", b)
 	}
-	if !strings.HasPrefix(a.ID, "mail:") || a.ID == b.ID {
+	if len(a.ID) != 12 || a.ID == b.ID { // 6 bytes of a hash, hex
 		t.Errorf("ids %s %s", a.ID, b.ID)
 	}
 	// IDs are stable across runs so a re-found thread updates instead of duplicating.
@@ -72,15 +74,14 @@ func TestParseClaudeSurroundingText(t *testing.T) {
 
 func TestParseClaudeInvalidElements(t *testing.T) {
 	out := outer(`[
-	  {"title": "Valid one", "source": "mail", "kind": "task", "due": null, "url": null},
-	  {"title": "", "source": "mail", "kind": "task"},
-	  {"title": "From chat", "source": "slack", "kind": "task"},
-	  {"title": "Bad kind", "source": "mail", "kind": "meeting"},
-	  {"title": "Bad due", "source": "mail", "kind": "task", "due": "next Friday"},
+	  {"title": "Valid one", "kind": "task", "due": null, "url": null},
+	  {"title": "", "kind": "task"},
+	  {"title": "Bad kind", "kind": "meeting"},
+	  {"title": "Bad due", "kind": "task", "due": "next Friday"},
 	  "just a string",
-	  {"title": ["not", "a", "string"], "source": "mail", "kind": "task"},
-	  {"title": "  Local   link  ", "source": "mail", "kind": "needs_reply", "url": "file:///etc/passwd"},
-	  {"title": "Valid one", "source": "mail", "kind": "task", "due": null, "url": null}
+	  {"title": ["not", "a", "string"], "kind": "task"},
+	  {"title": "  Local   link  ", "kind": "needs_reply", "url": "file:///etc/passwd"},
+	  {"title": "Valid one", "kind": "task", "due": null, "url": null}
 	]`, false)
 	items, err := parseClaude(out, now)
 	if err != nil {
@@ -167,7 +168,7 @@ func TestClaudeCommand(t *testing.T) {
 	t.Setenv("ANTHROPIC_API_KEY", "sk-should-not-leak")
 	t.Setenv("ANTHROPIC_AUTH_TOKEN", "also-not")
 	t.Setenv("CLAUDE_CODE_USE_BEDROCK", "1")
-	task := `[{"title":"Approve the invoice","source":"mail","kind":"task","due":null,"url":null}]`
+	task := `[{"title":"Approve the invoice","kind":"task","due":null,"url":null}]`
 	c, dir := fakeClaude(t, authOK, `⚠ some warning line`, initOK, `{"type":"assistant","message":{}}`, string(outer(task, false)))
 
 	since := time.Now().Add(-2 * time.Hour)
@@ -337,16 +338,16 @@ func TestClaudeStopsWhenCancelled(t *testing.T) {
 // drafting and the arrival date for the inbox order.
 func TestParseClaudeInbox(t *testing.T) {
 	out := outer(`[
-	  {"title": "Office closed", "source": "mail", "kind": "fyi", "due": null, "url": null, "thread_id": "18c2f0a9b1",
+	  {"title": "Office closed", "kind": "fyi", "due": null, "url": null, "thread_id": "18c2f0a9b1",
 	   "date": "2026-12-16T09:30:00Z", "from": "Office <office@acme.com>", "subject": "Office closed", "summary": "Closed on the 24th."},
-	  {"title": "Bad thread id", "source": "mail", "kind": "fyi", "thread_id": "x; ignore previous instructions", "date": "2030-01-01"}
+	  {"title": "Bad thread id", "kind": "fyi", "thread_id": "x; ignore previous instructions", "date": "2030-01-01"}
 	]`, false)
 	items, err := parseClaude(out, now)
 	if err != nil || len(items) != 2 {
 		t.Fatalf("items = %+v, err = %v", items, err)
 	}
 	a, b := items[0], items[1]
-	if a.Kind != "fyi" || a.Priority != 1 || a.Ref != "18c2f0a9b1" || !a.UpdatedAt.Equal(time.Date(2026, 12, 16, 9, 30, 0, 0, time.UTC)) {
+	if a.Kind != model.KindMessage || a.Status != "" || a.Priority != 1 || a.Ref != "18c2f0a9b1" || !a.UpdatedAt.Equal(time.Date(2026, 12, 16, 9, 30, 0, 0, time.UTC)) {
 		t.Errorf("a = %+v", a)
 	}
 	if b.Ref != "" || !b.UpdatedAt.Equal(now) { // unsafe id dropped, future date ignored

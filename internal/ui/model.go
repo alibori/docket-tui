@@ -25,9 +25,6 @@ import (
 	"docket/internal/sync"
 )
 
-// ClaudeSource is the Source.Name() that only refreshes on "R" or its interval.
-const ClaudeSource = "claude"
-
 type viewKind int
 
 const (
@@ -40,9 +37,9 @@ type Options struct {
 	Store      *store.Store
 	Config     config.Config
 	ConfigPath string
-	// Sources builds the enabled sources from a config; called at start and
-	// again after the settings form saves.
-	Sources func(config.Config) []sources.Source
+	// Sources builds the configured sources from a config; called at start
+	// and again after the settings form saves.
+	Sources func(config.Config) []sources.Instance
 	Notice  string // shown in the footer until the first key press
 	// Ctx is cancelled when docket quits: running syncs (and the claude
 	// process) stop. Jobs counts them so main can wait for that.
@@ -54,12 +51,12 @@ type Options struct {
 type Model struct {
 	opts     Options
 	cfg      config.Config
-	srcs     []sources.Source
+	srcs     []sources.Instance
 	settings *settingsForm          // nil unless the settings form is open
 	undo     []model.Item           // dismissed this session, newest last
 	details  map[string]detailEntry // full views fetched on open, by item id; cleared on refresh
 	scroll   int                    // first line shown in the detail popup
-	tickGen  int                    // current mail timer; ticks from older timers are ignored
+	tickGen  int                    // current refresh timers; ticks from older ones are ignored
 	tab      tabKind                // Agenda or a source
 	presetOn [tabCount][]bool       // which presets (filters.go) are on, per tab
 	dark     bool                   // terminal background is dark
@@ -100,7 +97,10 @@ type (
 	syncDoneMsg   sync.Result
 	refreshMsg    struct{ all bool }
 	clockMsg      time.Time
-	claudeTickMsg struct{ gen int }
+	tickMsg       struct {
+		gen  int
+		name string // the instance to refresh
+	}
 	flashMsg      string // a failure to show in the footer
 	dismissMsg    struct {
 		title string
@@ -148,7 +148,7 @@ func New(opts Options) Model {
 		opts:     opts,
 		cfg:      opts.Config,
 		srcs:     opts.Sources(opts.Config),
-		st:       newStyles(true),
+		st:       newStyles(true, names(opts.Sources(opts.Config))),
 		syncs:    map[string]store.SyncState{},
 		running:  map[string]bool{},
 		details:  map[string]detailEntry{},
@@ -173,7 +173,7 @@ func (m Model) Init() tea.Cmd {
 		tea.RequestImageSupport,    // can the header show the logo as a picture?
 		func() tea.Msg { return refreshMsg{all: false} }, // Jira + GitHub, never Claude
 		clock(),
-		m.claudeTick(),
+		m.ticks(),
 	)
 }
 
@@ -190,13 +190,48 @@ func clock() tea.Cmd {
 	return tea.Tick(time.Minute, func(t time.Time) tea.Msg { return clockMsg(t) })
 }
 
-func (m Model) claudeTick() tea.Cmd {
-	every := time.Duration(m.cfg.Claude.IntervalMinutes) * time.Minute
-	if every <= 0 {
+// ticks starts one timer per source that refreshes on its own interval.
+func (m Model) ticks() tea.Cmd {
+	var cmds []tea.Cmd
+	for _, in := range m.srcs {
+		cmds = append(cmds, m.tick(in))
+	}
+	return tea.Batch(cmds...)
+}
+
+func (m Model) tick(in sources.Instance) tea.Cmd {
+	if in.Interval <= 0 {
 		return nil
 	}
-	gen := m.tickGen
-	return tea.Tick(every, func(time.Time) tea.Msg { return claudeTickMsg{gen: gen} })
+	gen, name := m.tickGen, in.Name
+	return tea.Tick(in.Interval, func(time.Time) tea.Msg { return tickMsg{gen: gen, name: name} })
+}
+
+// names are the instances' names, in order (for colours).
+func names(srcs []sources.Instance) []string {
+	out := make([]string, len(srcs))
+	for i, in := range srcs {
+		out[i] = in.Name
+	}
+	return out
+}
+
+// inst is the configured source called name.
+func (m Model) inst(name string) (sources.Instance, bool) {
+	for _, in := range m.srcs {
+		if in.Name == name {
+			return in, true
+		}
+	}
+	return sources.Instance{}, false
+}
+
+// label is how source name is shown: its label, else its name.
+func (m Model) label(name string) string {
+	if in, ok := m.inst(name); ok && in.Label != "" {
+		return in.Label
+	}
+	return name
 }
 
 // job runs fn in the background with the app's context, counted in Jobs so
@@ -211,31 +246,25 @@ func (m Model) job(fn func(ctx context.Context) tea.Msg) tea.Cmd {
 }
 
 // refresh starts one background sync per source not already running.
-// Claude only runs when all is true.
+// On-demand sources only run when all is true.
 func (m *Model) refresh(all bool) tea.Cmd {
 	var cmds []tea.Cmd
-	st := m.opts.Store
-	for _, src := range m.srcs {
-		name := src.Name()
-		if m.running[name] || (name == ClaudeSource && !all) {
-			continue
+	for _, in := range m.srcs {
+		if !in.OnDemand || all {
+			cmds = append(cmds, m.refreshOne(in))
 		}
-		m.running[name] = true
-		cmds = append(cmds, m.job(func(ctx context.Context) tea.Msg { return syncDoneMsg(sync.Run(ctx, st, src)) }))
 	}
 	return tea.Batch(cmds...)
 }
 
-// claudeOnly refreshes just the Claude source (for the interval timer).
-func (m *Model) claudeOnly() tea.Cmd {
-	for _, src := range m.srcs {
-		if src.Name() == ClaudeSource && !m.running[ClaudeSource] {
-			m.running[ClaudeSource] = true
-			st := m.opts.Store
-			return m.job(func(ctx context.Context) tea.Msg { return syncDoneMsg(sync.Run(ctx, st, src)) })
-		}
+// refreshOne syncs one source in the background, unless it is running.
+func (m *Model) refreshOne(in sources.Instance) tea.Cmd {
+	if m.running[in.Name] {
+		return nil
 	}
-	return nil
+	m.running[in.Name] = true
+	st := m.opts.Store
+	return m.job(func(ctx context.Context) tea.Msg { return syncDoneMsg(sync.Run(ctx, st, in)) })
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -248,7 +277,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case tea.BackgroundColorMsg:
 		m.dark = msg.IsDark()
-		m.st = newStyles(msg.IsDark())
+		m.st = newStyles(msg.IsDark(), names(m.srcs))
 		return m, nil
 	case loadedMsg:
 		if msg.err != nil {
@@ -263,11 +292,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.load
 	case refreshMsg:
 		return m, m.refresh(msg.all)
-	case claudeTickMsg:
-		if msg.gen != m.tickGen { // a timer from before the interval changed
+	case tickMsg:
+		in, ok := m.inst(msg.name)
+		if msg.gen != m.tickGen || !ok { // a timer from before the settings changed
 			return m, nil
 		}
-		return m, tea.Batch(m.claudeOnly(), m.claudeTick())
+		return m, tea.Batch(m.refreshOne(in), m.tick(in))
 	case clockMsg:
 		m.now = time.Time(msg)
 		return m, clock()
@@ -317,14 +347,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.settings.err = msg.err.Error()
 			return m, nil
 		}
-		restart := msg.cfg.Claude.IntervalMinutes != m.cfg.Claude.IntervalMinutes
 		m.cfg, m.srcs, m.settings = msg.cfg, m.opts.Sources(msg.cfg), nil
+		m.st = newStyles(m.dark, names(m.srcs))
 		m.flash, m.flashErr = "Settings saved.", false
-		if restart { // start the mail timer over with the new interval
-			m.tickGen++
-			return m, tea.Batch(m.refresh(false), m.claudeTick())
-		}
-		return m, m.refresh(false)
+		m.tickGen++ // timers start over with the new sources and intervals
+		return m, tea.Batch(m.refresh(false), m.ticks())
 	case tea.KeyPressMsg:
 		return m.onKey(msg)
 	case tea.PasteMsg: // bracketed paste arrives as one message, not as keys
@@ -544,11 +571,11 @@ func (m Model) matches(it model.Item) bool {
 	return q == "" || strings.Contains(strings.ToLower(it.Title+" "+it.Status), q)
 }
 
-// visible applies the source toggles and the text filter.
+// visible are the current tab's items that pass its filters.
 func (m Model) visible() []model.Item {
 	var out []model.Item
 	for _, it := range m.items {
-		if (tabSource[m.tab] == "" || it.Source == tabSource[m.tab]) && m.passes(m.tab, it) {
+		if inTab(m.tab, it) && m.passes(m.tab, it) {
 			out = append(out, it)
 		}
 	}
@@ -616,16 +643,17 @@ func (m *Model) loadDetails(it model.Item) tea.Cmd {
 	if _, done := m.details[it.ID]; done {
 		return nil
 	}
-	id, wait := it.ID, 20*time.Second
-	switch {
-	case it.Source == model.SourceMail && it.Ref != "":
-		id, wait = it.Ref, 4*time.Minute // a Claude run, which stops itself at 3
-	case it.Source != model.SourceJira: // GitHub has no fuller view yet
-		return nil
-	}
-	d, ok := m.sourceOf(it).(sources.Detailer)
+	in, _ := m.inst(it.Source)
+	d, ok := in.Src.(sources.Detailer)
 	if !ok {
 		return nil
+	}
+	id, wait := strings.TrimPrefix(it.ID, it.Source+":"), 20*time.Second
+	if it.Ref != "" {
+		id = it.Ref
+	}
+	if in.OnDemand {
+		wait = 4 * time.Minute // e.g. a Claude run, which stops itself at 3
 	}
 	m.details[it.ID] = detailEntry{loading: true}
 	return m.job(func(ctx context.Context) tea.Msg {
@@ -639,24 +667,10 @@ func (m *Model) loadDetails(it model.Item) tea.Cmd {
 	})
 }
 
-// sourceOf is the source that made it (the demo makes everything).
+// sourceOf is the source that made it, or nil.
 func (m Model) sourceOf(it model.Item) sources.Source {
-	want := it.Source
-	if want == model.SourceMail {
-		want = ClaudeSource
-	}
-	for _, src := range m.srcs {
-		if src.Name() == want || src.Name() == "demo" {
-			return src
-		}
-	}
-	return nil
-}
-
-// drafter is the source that can draft mail replies, if any.
-func (m Model) drafter() sources.Drafter {
-	d, _ := m.sourceOf(model.Item{Source: model.SourceMail}).(sources.Drafter)
-	return d
+	in, _ := m.inst(it.Source)
+	return in.Src
 }
 
 // markRead marks the selected mail read in Gmail, then drops it from the
@@ -667,16 +681,16 @@ func (m *Model) markRead() tea.Cmd {
 	switch {
 	case !ok:
 		return nil
-	case it.Source != model.SourceMail:
-		m.flash, m.flashErr = "Only mail can be marked as read.", false
-		return nil
-	case it.Ref == "":
-		m.flash, m.flashErr = "Claude didn't give this mail's thread. Press R to check mail again, then retry.", true
-		return nil
-	case m.marking[it.ID]:
+	case it.Kind != model.KindMessage:
+		m.flash, m.flashErr = "Only messages can be marked as read.", false
 		return nil
 	case !can:
-		m.flash, m.flashErr = "Mail isn't connected: set allowed_tools in the [claude] section of the config.", true
+		m.flash, m.flashErr = m.label(it.Source)+" can't mark messages read.", false
+		return nil
+	case it.Ref == "":
+		m.flash, m.flashErr = "This message has no thread to mark. Press R to check again, then retry.", true
+		return nil
+	case m.marking[it.ID]:
 		return nil
 	}
 	m.marking[it.ID] = true
@@ -691,20 +705,21 @@ func (m *Model) markRead() tea.Cmd {
 	})
 }
 
-// startReply asks for instructions for a reply to the selected mail.
+// startReply asks for instructions for a reply to the selected message.
 func (m *Model) startReply() tea.Cmd {
 	it, ok := m.selected()
+	_, can := m.sourceOf(it).(sources.Drafter)
 	switch {
 	case !ok:
 		return nil
-	case it.Source != model.SourceMail:
-		m.flash, m.flashErr = "Claude can only draft replies to mail.", false
+	case it.Kind != model.KindMessage:
+		m.flash, m.flashErr = "Only messages can be answered.", false
+	case !can:
+		m.flash, m.flashErr = m.label(it.Source)+" can't draft replies.", false
 	case it.Ref == "":
-		m.flash, m.flashErr = "Claude didn't give this mail's thread. Press R to check mail again, then retry.", true
+		m.flash, m.flashErr = "This message has no thread to reply in. Press R to check again, then retry.", true
 	case m.drafting[it.ID]:
-		m.flash, m.flashErr = "Claude is already drafting a reply to this mail.", false
-	case m.drafter() == nil:
-		m.flash, m.flashErr = "Mail isn't connected: set allowed_tools in the [claude] section of the config.", true
+		m.flash, m.flashErr = "A reply to this message is already being drafted.", false
 	default:
 		m.replying = &it
 		m.reply.SetValue("")
@@ -715,7 +730,8 @@ func (m *Model) startReply() tea.Cmd {
 
 // sendDraft starts the background Claude run for the reply being typed.
 func (m *Model) sendDraft() tea.Cmd {
-	it, instr, d := *m.replying, m.reply.Value(), m.drafter()
+	it, instr := *m.replying, m.reply.Value()
+	d, _ := m.sourceOf(it).(sources.Drafter) // startReply checked it
 	m.replying = nil
 	m.reply.Blur()
 	m.drafting[it.ID] = true
@@ -739,7 +755,7 @@ func (m *Model) dismiss() tea.Cmd {
 		if err := st.Dismiss(it.ID, time.Now()); err != nil {
 			return flashMsg("dismiss failed: " + err.Error())
 		}
-		return dismissMsg{title: it.Title, mail: it.Source == model.SourceMail}
+		return dismissMsg{title: it.Title, mail: it.Kind == model.KindMessage}
 	}
 }
 

@@ -56,7 +56,7 @@ func (m Model) dayView(w, h int) string {
 	}
 	return m.sectionsView(secs, w, h, func(it model.Item, sel bool) []string {
 		return []string{m.listLine(it, w, sel,
-			cell{sourceLabels[it.Source], 9, m.st.src(it.Source)},
+			cell{m.label(it.Source), 9, m.st.src(it.Source)},
 			m.titleCell(it), cell{it.Status, min(23, w/5), m.st.soft}, m.dueCell(it))}
 	})
 }

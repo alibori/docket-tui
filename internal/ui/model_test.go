@@ -29,11 +29,9 @@ func TestKeysAndViews(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	if r := sync.Run(context.Background(), st, sources.Demo{}); r.Err != nil {
-		t.Fatal(r.Err)
-	}
+	syncDemo(t, st)
 
-	var m tea.Model = New(Options{Store: st, Config: config.Defaults(), Sources: func(config.Config) []sources.Source { return []sources.Source{sources.Demo{}} }})
+	var m tea.Model = New(Options{Store: st, Config: config.Defaults(), Sources: func(config.Config) []sources.Instance { return sources.DemoInstances() }})
 	send := func(msg tea.Msg) {
 		t.Helper()
 		var cmd tea.Cmd
@@ -69,10 +67,10 @@ func TestKeysAndViews(t *testing.T) {
 	send(tea.WindowSizeMsg{Width: 140, Height: 40})
 	send(m.(Model).load())
 
-	expect("Overdue", "Due today", "No due date", "Fix login redirect loop", "synced: demo")
+	expect("Overdue", "Due today", "No due date", "Fix login redirect loop", "synced: jira")
 	key("j")
 	key("enter")
-	expect("Mail · needs your reply", "Received", "Read by Claude", "open in browser")
+	expect("Mail · needs your reply", "Received", "Read by AI", "open in browser")
 	key("esc")
 	expect("Overdue")
 
@@ -94,7 +92,7 @@ func TestKeysAndViews(t *testing.T) {
 
 	// The GitHub tab lists only pull requests; 1 goes back to the Agenda.
 	key("3")
-	expect("Review requested", "Your pull requests", "acme/web#88")
+	expect("Review requested", "Yours", "acme/web#88")
 	if strings.Contains(screen(), "Fix login redirect loop") {
 		t.Fatal("jira item on the GitHub tab")
 	}
@@ -128,7 +126,7 @@ func TestSettingsForm(t *testing.T) {
 	defer st.Close()
 	path := filepath.Join(t.TempDir(), "config.toml")
 	var m tea.Model = New(Options{Store: st, Config: config.Defaults(), ConfigPath: path,
-		Sources: func(config.Config) []sources.Source { return nil }})
+		Sources: func(config.Config) []sources.Instance { return nil }})
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
 
 	typ := func(s string) {
@@ -195,9 +193,9 @@ func TestSettingsForm(t *testing.T) {
 func TestDismissUndoAndEmptyStates(t *testing.T) {
 	st, _ := store.Open(":memory:")
 	defer st.Close()
-	sync.Run(context.Background(), st, sources.Demo{})
+	syncDemo(t, st)
 	var m tea.Model = New(Options{Store: st, Config: config.Defaults(),
-		Sources: func(config.Config) []sources.Source { return []sources.Source{sources.Demo{}} }})
+		Sources: func(config.Config) []sources.Instance { return sources.DemoInstances() }})
 	// do feeds msg and then follows the returned commands, like the runtime.
 	do := func(msg tea.Msg) {
 		var cmd tea.Cmd
@@ -246,7 +244,7 @@ func TestDismissUndoAndEmptyStates(t *testing.T) {
 	}
 
 	do(tea.KeyPressMsg{Text: "?", Code: '?'})
-	if s := screen(); !strings.Contains(s, "Sources") || !strings.Contains(s, "demo    synced") {
+	if s := screen(); !strings.Contains(s, "Sources") || !strings.Contains(s, "Jira      synced") {
 		t.Errorf("help sources:\n%s", s)
 	}
 
@@ -259,9 +257,9 @@ func TestDismissUndoAndEmptyStates(t *testing.T) {
 func TestDetailsPopup(t *testing.T) {
 	st, _ := store.Open(":memory:")
 	defer st.Close()
-	sync.Run(context.Background(), st, sources.Demo{})
+	syncDemo(t, st)
 	var m tea.Model = New(Options{Store: st, Config: config.Defaults(),
-		Sources: func(config.Config) []sources.Source { return []sources.Source{sources.Demo{}} }})
+		Sources: func(config.Config) []sources.Instance { return sources.DemoInstances() }})
 	do := func(msg tea.Msg) {
 		var cmd tea.Cmd
 		m, cmd = m.Update(msg)
@@ -309,7 +307,7 @@ func TestMailIntervalSetting(t *testing.T) {
 	cfg := config.Defaults()
 	cfg.Claude.Command = "sh" // exists on every PATH
 	var m tea.Model = New(Options{Store: st, Config: cfg, ConfigPath: filepath.Join(t.TempDir(), "config.toml"),
-		Sources: func(config.Config) []sources.Source { return nil }})
+		Sources: func(config.Config) []sources.Instance { return nil }})
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
 
 	// set opens the form, writes v in the mail field and saves; it returns
@@ -347,7 +345,7 @@ func TestMailIntervalSetting(t *testing.T) {
 		t.Error("timer not restarted after the interval changed")
 	}
 	// A tick from the old timer is ignored: no new timer is chained from it.
-	if _, cmd := m.Update(claudeTickMsg{gen: gen - 1}); cmd != nil {
+	if _, cmd := m.Update(tickMsg{gen: gen - 1, name: "mail"}); cmd != nil {
 		t.Error("stale tick acted")
 	}
 	if err := set(""); err != "" || m.(Model).cfg.Claude.IntervalMinutes != 30 {
@@ -369,9 +367,9 @@ func TestMailIntervalSetting(t *testing.T) {
 func TestPresets(t *testing.T) {
 	st, _ := store.Open(":memory:")
 	defer st.Close()
-	sync.Run(context.Background(), st, sources.Demo{})
+	syncDemo(t, st)
 	var m tea.Model = New(Options{Store: st, Config: config.Defaults(),
-		Sources: func(config.Config) []sources.Source { return []sources.Source{sources.Demo{}} }})
+		Sources: func(config.Config) []sources.Instance { return sources.DemoInstances() }})
 	key := func(k string) {
 		var msg tea.KeyPressMsg
 		switch k {
@@ -410,11 +408,11 @@ func TestPresets(t *testing.T) {
 	if slices.Contains(titles(), "Cookie banner copy") || len(titles()) != 12 {
 		t.Fatalf("default: %q", titles())
 	}
-	if s := ansi.Strip(m.View().Content); !strings.Contains(s, "Filters: Hide finished Jira") || !strings.Contains(s, "Agenda 12") || !strings.Contains(s, "Jira 6") {
+	if s := ansi.Strip(m.View().Content); !strings.Contains(s, "Filters: Hide finished") || !strings.Contains(s, "Agenda 12") || !strings.Contains(s, "Issues 6") {
 		t.Errorf("header:\n%s", s)
 	}
 	key("f")
-	if s := ansi.Strip(m.View().Content); !strings.Contains(s, "Filters · Agenda") || !strings.Contains(s, "[x] Hide finished Jira") || !strings.Contains(s, "hides Done") {
+	if s := ansi.Strip(m.View().Content); !strings.Contains(s, "Filters · Agenda") || !strings.Contains(s, "[x] Hide finished") || !strings.Contains(s, "hides done issues and Done") {
 		t.Fatalf("picker:\n%s", s)
 	}
 	key("space") // off: everything shows
@@ -468,9 +466,9 @@ func TestPresets(t *testing.T) {
 func TestSourceTabs(t *testing.T) {
 	st, _ := store.Open(":memory:")
 	defer st.Close()
-	sync.Run(context.Background(), st, sources.Demo{})
+	syncDemo(t, st)
 	var m tea.Model = New(Options{Store: st, Config: config.Defaults(),
-		Sources: func(config.Config) []sources.Source { return []sources.Source{sources.Demo{}} }})
+		Sources: func(config.Config) []sources.Instance { return sources.DemoInstances() }})
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
 	m, _ = m.Update(m.(Model).load())
 	screen := func() string { return ansi.Strip(m.View().Content) }
@@ -492,7 +490,7 @@ func TestSourceTabs(t *testing.T) {
 		t.Errorf("Jira tab:\n%s", s)
 	}
 	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
-	if s := screen(); !order(s, "Review requested · 1", "acme/api#412", "Your pull requests · 2", "acme/app#301", "CI ✗ · changes requested") {
+	if s := screen(); !order(s, "Review requested · 1", "acme/api#412", "Yours · 2", "acme/app#301", "CI ✗ · changes requested") {
 		t.Errorf("GitHub tab:\n%s", s)
 	}
 	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
@@ -522,7 +520,7 @@ func TestJiraStatusOrder(t *testing.T) {
 		it("Tareas por hacer · sprint end", "todo"), // same section as plain "Tareas por hacer"
 	}
 	var got []string
-	for _, s := range jiraSections(items, []string{"tareas por hacer", "Backlog", "STG"}) {
+	for _, s := range statusSections(items, []string{"tareas por hacer", "Backlog", "STG"}) {
 		got = append(got, fmt.Sprintf("%s:%d", s.title, len(s.items)))
 	}
 	// Doing first (STG listed, so before En curso), then todo in the given
@@ -537,7 +535,7 @@ func TestLogo(t *testing.T) {
 	st, _ := store.Open(":memory:")
 	defer st.Close()
 	newModel := func(h int, proto tea.ImageProtocol) tea.Model {
-		var m tea.Model = New(Options{Store: st, Config: config.Defaults(), Sources: func(config.Config) []sources.Source { return nil }})
+		var m tea.Model = New(Options{Store: st, Config: config.Defaults(), Sources: func(config.Config) []sources.Instance { return nil }})
 		m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: h})
 		if proto != tea.ImageProtocolAuto {
 			m, _ = m.Update(tea.ImageSupportMsg{Protocol: proto, CellWidth: 10, CellHeight: 20})
@@ -583,9 +581,9 @@ func TestLogo(t *testing.T) {
 func TestDraftReply(t *testing.T) {
 	st, _ := store.Open(":memory:")
 	defer st.Close()
-	sync.Run(context.Background(), st, sources.Demo{})
+	syncDemo(t, st)
 	var m tea.Model = New(Options{Store: st, Config: config.Defaults(),
-		Sources: func(config.Config) []sources.Source { return []sources.Source{sources.Demo{}} }})
+		Sources: func(config.Config) []sources.Instance { return sources.DemoInstances() }})
 	var pending tea.Cmd
 	do := func(msg tea.Msg) { m, pending = m.Update(msg) }
 	k := func(s string) { do(tea.KeyPressMsg{Text: s, Code: []rune(s)[0]}) }
@@ -594,7 +592,7 @@ func TestDraftReply(t *testing.T) {
 	do(m.(Model).load())
 
 	k("D") // a Jira issue is selected
-	if !strings.Contains(screen(), "only draft replies to mail") {
+	if !strings.Contains(screen(), "Only messages can be answered") {
 		t.Fatalf("D on Jira:\n%s", screen())
 	}
 	k("4")
@@ -625,9 +623,9 @@ func TestDraftReply(t *testing.T) {
 func TestReadMailAndMarkRead(t *testing.T) {
 	st, _ := store.Open(":memory:")
 	defer st.Close()
-	sync.Run(context.Background(), st, sources.Demo{})
+	syncDemo(t, st)
 	var m tea.Model = New(Options{Store: st, Config: config.Defaults(),
-		Sources: func(config.Config) []sources.Source { return []sources.Source{sources.Demo{}} }})
+		Sources: func(config.Config) []sources.Instance { return sources.DemoInstances() }})
 	do := func(msg tea.Msg) {
 		var cmd tea.Cmd
 		m, cmd = m.Update(msg)
@@ -646,7 +644,7 @@ func TestReadMailAndMarkRead(t *testing.T) {
 	do(tea.WindowSizeMsg{Width: 140, Height: 40})
 	do(m.(Model).load())
 	do(tea.KeyPressMsg{Text: "4", Code: '4'})
-	if !strings.Contains(screen(), "read the email") {
+	if !strings.Contains(screen(), "read the message") {
 		t.Fatalf("no enter hint:\n%s", screen())
 	}
 	do(tea.KeyPressMsg{Code: tea.KeyEnter})
@@ -668,5 +666,38 @@ func TestReadMailAndMarkRead(t *testing.T) {
 	if s := screen(); !strings.Contains(s, "Marked “Reply to Marta about the Q1 estimate” as read in Gmail") ||
 		strings.Contains(s, "Q1 estimate  ") || !strings.Contains(s, "Unread · 3") {
 		t.Fatalf("after I:\n%s", s)
+	}
+}
+
+// syncDemo fills st with the demo sources' items.
+func syncDemo(t *testing.T, st *store.Store) {
+	t.Helper()
+	for _, in := range sources.DemoInstances() {
+		if r := sync.Run(context.Background(), st, in); r.Err != nil {
+			t.Fatal(r.Err)
+		}
+	}
+}
+
+// Two sources of one kind share a tab, each item labelled with its source;
+// the Issues tab mixes them by status.
+func TestTwoSourcesOneTab(t *testing.T) {
+	st, _ := store.Open(":memory:")
+	defer st.Close()
+	srcs := append(sources.DemoInstances(), sources.Instance{Name: "linear", Label: "Linear", Src: sources.Demo{Part: "issues"}})
+	for _, in := range srcs {
+		sync.Run(context.Background(), st, in)
+	}
+	var m tea.Model = New(Options{Store: st, Config: config.Defaults(), Sources: func(config.Config) []sources.Instance { return srcs }})
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 140, Height: 60})
+	m, _ = m.Update(m.(Model).load())
+	m, _ = m.Update(tea.KeyPressMsg{Text: "2", Code: '2'})
+	s := ansi.Strip(m.View().Content)
+	if !strings.Contains(s, "In Progress · 2") || !strings.Contains(s, "Jira     Fix login") || !strings.Contains(s, "Linear   Fix login") {
+		t.Errorf("Issues tab:\n%s", s)
+	}
+	m, _ = m.Update(tea.KeyPressMsg{Text: "3", Code: '3'}) // one source only: no label column
+	if s := ansi.Strip(m.View().Content); strings.Contains(s, "GitHub   acme") {
+		t.Errorf("Code tab:\n%s", s)
 	}
 }
