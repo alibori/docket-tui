@@ -24,5 +24,21 @@ config.toml
 .vscode/
 *.swp
 .DS_Store
-.claude/settings.local.json
+
+# Agent-specific files (shared agent docs live in AGENTS.md and .ai/)
+.claude/
+CLAUDE.md
 CLAUDE.local.md
+.cursor/
+.cursorrules
+.codex/
+.gemini/
+GEMINI.md
+.windsurf/
+.windsurfrules
+.clinerules
+.continue/
+.aider*
+.junie/
+.kiro/
+.github/copilot-instructions.md

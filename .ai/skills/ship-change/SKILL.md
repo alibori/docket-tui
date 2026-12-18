@@ -1,0 +1,56 @@
+---
+name: ship-change
+description: Finish a docket change - build, race tests, lint, docs (README keys/config/design decisions), and a Conventional Commit on main when the user asks to commit. Use at the end of every code change in docket, before saying it's done.
+---
+
+# Ship a change
+
+## 1. Verify
+
+```sh
+gofmt -l .           # must print nothing
+go build ./...
+make test            # go test -race ./...
+make lint            # golangci-lint v2
+```
+
+- All must pass. If a tool is missing (e.g. `golangci-lint`), say so; don't
+  claim it passed.
+- A failing test you didn't touch: report it with its output, don't
+  "fix" it by weakening the assertion.
+- Behaviour change without a test that would catch its regression: add one
+  (see guidelines/conventions.md → Tests).
+- UI change: run `go run ./cmd/docket --print --demo` for data, and ask the
+  user to check `make demo` when the look matters.
+
+## 2. Review your own diff
+
+`git diff` and check:
+
+- Only what was asked changed; no stray debug, no commented-out code.
+- Invariants in guidelines/architecture.md hold (IDs, replace-on-sync,
+  nothing blocking in `Update`, logs not on stdout).
+- Outside text cleaned; secrets not logged or written to the config file.
+- New exported names have a comment.
+
+## 3. Document
+
+- README: Keys table, config examples, flags, Troubleshooting for anything
+  a user sees differently.
+- README **Design decisions**: one bullet with the *why* for any choice a
+  later change might undo.
+- `.ai/` itself: if you changed an invariant, a package's role, or a
+  workflow a skill describes, update that file in the same commit.
+
+## 4. Commit (only when asked)
+
+- On `main`, no feature branch for now. Never push unless asked.
+- Conventional Commits: `type(scope): subject` (imperative, lower case,
+  ≤ 72 chars); body explains what was wrong/missing and why, wrapped at 72.
+  Match the style of `git log`.
+- Stage specific files, not `git add -A`; never commit `config.toml`,
+  `*.db`, `.env*` or `bin/`.
+
+## 5. Report
+
+What changed, what was verified (and what wasn't), anything left for later.
