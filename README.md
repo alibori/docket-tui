@@ -209,6 +209,11 @@ glab api "merge_requests?state=opened&reviewer_username=$(glab api user | jq -r 
 
 ## Mail through the Claude CLI (`claude-mail`)
 
+**Experimental.** It relies on details of the `claude` CLI that are not a
+stable interface (`claude auth status --json`, the stream-json events, how
+it saves long tool results), so a new Claude Code release can break it.
+Tested with Claude Code 2.1.352.
+
 This type reads mail through a mail connector of the `claude` CLI; its
 defaults are the claude.ai **Gmail** connector's tools. Listing unread mail
 works with any mail connector; reading a thread, marking it read and
@@ -275,8 +280,10 @@ run may use your `allowed_tools` plus `draft_tool` and nothing else (same
 guard hook); docket accepts only a draft tool that can't send, reply, update
 or delete. It counts the draft tool's calls in the run, so a run that made
 no draft (or more than one) is reported as failed whatever Claude answers.
-Claude still reads the email as data, but a draft is written from it: read
-it before sending.
+Claude still reads the email as data, but a draft is written from it, and
+an email can try to steer what Claude writes or whom it addresses
+(prompt injection): read the draft and its recipients before sending. See
+[SECURITY.md](SECURITY.md).
 
 It only runs while docket is open (there is no background service): never
 at startup, only on `R` and every `interval_minutes` (default 30,
@@ -522,6 +529,12 @@ source still returns it) to bring back any one, and
   whole group (claude, its MCP servers and hooks) is killed, and docket waits
   up to 3 s for that before exiting. Otherwise a check in progress would run
   on, up to 3 minutes, after docket had closed.
+
+## Contributing and security
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) to build, test and send a change,
+and [SECURITY.md](SECURITY.md) for what docket trusts and how to report a
+vulnerability privately.
 
 ## License
 

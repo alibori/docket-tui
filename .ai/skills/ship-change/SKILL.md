@@ -1,6 +1,6 @@
 ---
 name: ship-change
-description: Finish a docket change - build, race tests, lint, docs (README keys/config/design decisions), and a Conventional Commit on main when the user asks to commit. Use at the end of every code change in docket, before saying it's done.
+description: Finish a docket change - build, race tests, lint, docs (README keys/config/design decisions), and a Conventional Commit when the user asks to commit. Use at the end of every code change in docket, before saying it's done.
 ---
 
 # Ship a change
@@ -44,7 +44,8 @@ make lint            # golangci-lint v2
 
 ## 4. Commit (only when asked)
 
-- On `main`, no feature branch for now. Never push unless asked.
+- The maintainer commits on `main`; contributors on a branch for a pull
+  request (see guidelines/workflow.md). Never push unless asked.
 - Conventional Commits: `type(scope): subject` (imperative, lower case,
   ≤ 72 chars); body explains what was wrong/missing and why, wrapped at 72.
   Match the style of `git log`.

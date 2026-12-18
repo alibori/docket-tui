@@ -14,8 +14,9 @@
 6. **Document in the same change.** User-visible behaviour → README (keys,
    config, flags, troubleshooting). A choice someone could reasonably undo →
    a bullet in README **Design decisions** saying why.
-7. **Commit only when asked**, on `main` (no feature branches for now).
-   Never push unless asked.
+7. **Commit only when asked.** The maintainer commits on `main`; anyone
+   else works on a branch of their fork and opens a pull request
+   (CONTRIBUTING.md). Never push unless asked.
 
 ## Commits
 

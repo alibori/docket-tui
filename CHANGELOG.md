@@ -1,0 +1,51 @@
+# Changelog
+
+All notable changes. Versions follow [Semantic Versioning](https://semver.org);
+before 1.0, a minor version may change behaviour.
+
+## Unreleased
+
+### Added
+- `--version` prints the version.
+- `o` uses `$BROWSER` when it is set (WSL, minimal Linux).
+- SECURITY.md, CONTRIBUTING.md, release binaries for Linux and macOS.
+
+### Changed
+- The log moves to `docket.log.old` past 10 MB.
+- Mail from earlier years shows its date day first ("2 Jan 25").
+- On short terminals the month grid shows only day numbers, so every week fits.
+- The Day view of today moves on to the new day at midnight.
+- `--demo` no longer writes a `config.toml` on a first run.
+- Configs from before named sources (`[jira]`, `[github]`, `[claude]`) are
+  no longer converted.
+
+### Fixed
+- Crash on `j` then `enter` in an empty dismissed list (`U`).
+- Crash when pasting on the sources list or type screen.
+- Error messages from sources could carry terminal escape sequences to the
+  screen.
+- A dismissal, undo or settings save right before quitting could be lost.
+- GitHub Enterprise without a token used gh's github.com token.
+- A source name that isn't a bare TOML key made the saved config unreadable.
+
+### Security
+- The Claude tool guard now blocks when the guard itself can't run.
+- docket only reads and deletes a long tool result inside Claude's own
+  config folder.
+- Bidirectional override characters are removed from outside text.
+- Dropped mail elements are no longer written to the log.
+
+## 0.3.0
+
+- Reworked TUI: focus on one list at a time, fewer keys, works on narrow
+  terminals; dismissed items list (`U`); wider detail panel.
+- Themes can set an error colour.
+
+## 0.2.0
+
+- User themes (`themes/<name>.toml`).
+
+## 0.1.0
+
+- First version: Jira, GitHub, mail through the `claude` CLI and command
+  sources, shown by day, week and month, with an SQLite cache.
