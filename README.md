@@ -21,7 +21,9 @@ your sources, with two exceptions on mail, each only when you press its key:
 
 ## Install
 
-Needs Go 1.27+.
+Runs on Linux and macOS (not Windows). Download a binary from the
+[releases](https://github.com/alibori/docket-tui/releases), or build it with
+Go 1.27+:
 
 ```sh
 CGO_ENABLED=0 go install github.com/alibori/docket-tui/cmd/docket@latest

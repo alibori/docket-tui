@@ -1,6 +1,6 @@
 module github.com/alibori/docket-tui
 
-go 1.27.5
+go 1.27
 
 require (
 	charm.land/bubbles/v2 v2.2.2
