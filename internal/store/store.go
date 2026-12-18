@@ -1,0 +1,194 @@
+// Package store is the SQLite cache of items and per-source sync state.
+package store
+
+import (
+	"database/sql"
+	"strings"
+	"time"
+
+	"docket/internal/model"
+
+	_ "modernc.org/sqlite"
+)
+
+const schema = `
+CREATE TABLE IF NOT EXISTS items (
+	id         TEXT PRIMARY KEY,
+	fetcher    TEXT NOT NULL,   -- Source.Name() that produced it
+	source     TEXT NOT NULL,
+	kind       TEXT NOT NULL,
+	title      TEXT NOT NULL,
+	status     TEXT NOT NULL,
+	priority   INTEGER NOT NULL,
+	due        INTEGER,         -- unix seconds, NULL = unscheduled
+	updated_at INTEGER NOT NULL,
+	url        TEXT NOT NULL,
+	inferred   INTEGER NOT NULL,
+	detail     TEXT NOT NULL DEFAULT '',
+	stage      TEXT NOT NULL DEFAULT '',
+	ref        TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS dismissed ( -- hidden locally by the user ("x")
+	id TEXT PRIMARY KEY,
+	at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sync (
+	fetcher   TEXT PRIMARY KEY,
+	last_sync INTEGER NOT NULL DEFAULT 0, -- last successful sync, unix seconds
+	error     TEXT NOT NULL DEFAULT ''    -- last error, '' after a success
+);`
+
+type Store struct{ db *sql.DB }
+
+// Open opens (creating if needed) the database at path; ":memory:" works too.
+func Open(path string) (*Store, error) {
+	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
+	if err != nil {
+		return nil, err
+	}
+	// One connection: serialises writes from concurrent syncs and keeps
+	// ":memory:" a single database.
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec(schema); err != nil {
+		db.Close()
+		return nil, err
+	}
+	// Caches from before these columns existed.
+	for _, col := range []string{"detail", "stage", "ref"} {
+		if _, err := db.Exec(`ALTER TABLE items ADD COLUMN ` + col + ` TEXT NOT NULL DEFAULT ''`); err != nil &&
+			!strings.Contains(err.Error(), "duplicate column") {
+			db.Close()
+			return nil, err
+		}
+	}
+	return &Store{db}, nil
+}
+
+func (s *Store) Close() error { return s.db.Close() }
+
+func (s *Store) Items() ([]model.Item, error) {
+	rows, err := s.db.Query(`SELECT id, source, kind, title, status, priority, due, updated_at, url, inferred, detail, stage, ref
+		FROM items WHERE id NOT IN (SELECT id FROM dismissed)`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []model.Item
+	for rows.Next() {
+		var it model.Item
+		var due sql.NullInt64
+		var updated int64
+		if err := rows.Scan(&it.ID, &it.Source, &it.Kind, &it.Title, &it.Status, &it.Priority, &due, &updated, &it.URL, &it.Inferred, &it.Detail, &it.Stage, &it.Ref); err != nil {
+			return nil, err
+		}
+		if due.Valid {
+			t := time.Unix(due.Int64, 0)
+			it.Due = &t
+		}
+		it.UpdatedAt = time.Unix(updated, 0)
+		items = append(items, it)
+	}
+	return items, rows.Err()
+}
+
+// Replace swaps all items of fetcher for items, atomically.
+func (s *Store) Replace(fetcher string, items []model.Item) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM items WHERE fetcher = ?`, fetcher); err != nil {
+		return err
+	}
+	if err := insert(tx, fetcher, items); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func insert(tx *sql.Tx, fetcher string, items []model.Item) error {
+	stmt, err := tx.Prepare(`INSERT OR REPLACE INTO items
+		(id, fetcher, source, kind, title, status, priority, due, updated_at, url, inferred, detail, stage, ref)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	for _, it := range items {
+		var due any
+		if it.Due != nil {
+			due = it.Due.Unix()
+		}
+		if _, err := stmt.Exec(it.ID, fetcher, it.Source, it.Kind, it.Title, it.Status, it.Priority, due, it.UpdatedAt.Unix(), it.URL, it.Inferred, it.Detail, it.Stage, it.Ref); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Remove deletes one item until its source brings it back.
+func (s *Store) Remove(id string) error {
+	_, err := s.db.Exec(`DELETE FROM items WHERE id = ?`, id)
+	return err
+}
+
+// Dismiss hides an item from Items, across syncs, until Undismiss.
+func (s *Store) Dismiss(id string, at time.Time) error {
+	_, err := s.db.Exec(`INSERT OR REPLACE INTO dismissed (id, at) VALUES (?, ?)`, id, at.Unix())
+	return err
+}
+
+func (s *Store) Undismiss(id string) error {
+	_, err := s.db.Exec(`DELETE FROM dismissed WHERE id = ?`, id)
+	return err
+}
+
+// ResetDismissed un-hides everything and returns how many items that was.
+func (s *Store) ResetDismissed() (int64, error) {
+	res, err := s.db.Exec(`DELETE FROM dismissed`)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+type SyncState struct {
+	Last time.Time // zero if never synced successfully
+	Err  string
+}
+
+// RecordSync stores the outcome of a sync. On success last_sync moves to at
+// and the error clears; on failure only the error changes.
+func (s *Store) RecordSync(fetcher string, at time.Time, syncErr error) error {
+	if syncErr != nil {
+		_, err := s.db.Exec(`INSERT INTO sync (fetcher, error) VALUES (?, ?)
+			ON CONFLICT(fetcher) DO UPDATE SET error = excluded.error`, fetcher, syncErr.Error())
+		return err
+	}
+	_, err := s.db.Exec(`INSERT INTO sync (fetcher, last_sync, error) VALUES (?, ?, '')
+		ON CONFLICT(fetcher) DO UPDATE SET last_sync = excluded.last_sync, error = ''`, fetcher, at.Unix())
+	return err
+}
+
+func (s *Store) Syncs() (map[string]SyncState, error) {
+	rows, err := s.db.Query(`SELECT fetcher, last_sync, error FROM sync`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]SyncState{}
+	for rows.Next() {
+		var name, msg string
+		var last int64
+		if err := rows.Scan(&name, &last, &msg); err != nil {
+			return nil, err
+		}
+		st := SyncState{Err: msg}
+		if last > 0 {
+			st.Last = time.Unix(last, 0)
+		}
+		out[name] = st
+	}
+	return out, rows.Err()
+}
