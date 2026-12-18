@@ -299,12 +299,14 @@ func stream(cmd *exec.Cmd) ([]byte, map[string][]toolCall, error) {
 			}
 		}
 	}
+	if err := sc.Err(); err != nil {
+		// Stop it before Wait: claude may still be writing to the pipe
+		// nobody reads any more, and Wait would hang until the timeout.
+		return stop(fmt.Errorf("read claude's output: %w", err))
+	}
 	werr := cmd.Wait()
 	if s := strings.TrimSpace(stderr.String()); s != "" {
 		slog.Warn("claude stderr", "stderr", s)
-	}
-	if err := sc.Err(); err != nil {
-		return nil, nil, err
 	}
 	if result == nil {
 		if werr == nil {
