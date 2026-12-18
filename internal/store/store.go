@@ -147,6 +147,32 @@ func insert(tx *sql.Tx, fetcher string, items []model.Item) error {
 	return nil
 }
 
+// Keep forgets every source not named in names: its items, sync state and
+// dismissals. For sources removed from the config, whose items would
+// otherwise stay on screen with nothing left to refresh them.
+func (s *Store) Keep(names []string) error {
+	in := strings.TrimSuffix(strings.Repeat("?,", len(names)), ",")
+	args := make([]any, len(names))
+	for i, n := range names {
+		args[i] = n
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, q := range []string{
+		`DELETE FROM items WHERE fetcher NOT IN (` + in + `)`,
+		`DELETE FROM sync WHERE fetcher NOT IN (` + in + `)`,
+		`DELETE FROM dismissed WHERE substr(id, 1, instr(id, ':') - 1) NOT IN (` + in + `)`, // ids are "<source>:…"
+	} {
+		if _, err := tx.Exec(q, args...); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 // Remove deletes one item until its source brings it back.
 func (s *Store) Remove(id string) error {
 	_, err := s.db.Exec(`DELETE FROM items WHERE id = ?`, id)

@@ -83,6 +83,13 @@ func run() error {
 	}
 	defer st.Close()
 	opts.Store = st
+	if !*demo {
+		// Sources removed from the config (by hand, or before docket forgot
+		// them on delete) leave nothing behind on screen.
+		if err := st.Keep(cfg.Names()); err != nil {
+			slog.Warn("forget removed sources", "err", err)
+		}
+	}
 
 	if *resetDismissed {
 		n, err := st.ResetDismissed()

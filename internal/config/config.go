@@ -49,6 +49,15 @@ func (c Config) Find(name string) (Source, int) {
 	return c.Sources[i], i
 }
 
+// Names are the sources' names, in file order.
+func (c Config) Names() []string {
+	out := make([]string, len(c.Sources))
+	for i, s := range c.Sources {
+		out[i] = s.Name
+	}
+	return out
+}
+
 var validName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 
 // CheckName says what is wrong with a new source name, if anything.

@@ -363,7 +363,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.st = newStyles(m.dark, names(m.srcs))
 		m.flash, m.flashErr = "Settings saved.", false
 		m.tickGen++ // timers start over with the new sources and intervals
-		return m, tea.Batch(m.refresh(false), m.ticks())
+		// load: a deleted source's items are gone from the cache.
+		return m, tea.Batch(m.load, m.refresh(false), m.ticks())
 	case savedSecretsMsg:
 		if f := m.settings; f != nil && f.screen == scrEdit && !f.isNew && f.src.Name == msg.source {
 			for i, fd := range f.fields {

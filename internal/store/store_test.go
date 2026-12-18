@@ -141,3 +141,38 @@ func TestMigrateV2(t *testing.T) {
 		t.Errorf("syncs = %v", syncs)
 	}
 }
+
+// Keep forgets the items, sync state and dismissals of the other sources.
+func TestKeep(t *testing.T) {
+	s, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	s.Replace("jira", []model.Item{{ID: "jira:A-1", Source: "jira", Title: "a"}, {ID: "jira:A-2", Source: "jira", Title: "b"}})
+	s.Replace("old-jira", []model.Item{{ID: "old-jira:A-1", Source: "old-jira", Title: "c"}})
+	s.RecordSync("jira", time.Now(), nil)
+	s.RecordSync("old-jira", time.Now(), nil)
+	s.Dismiss("jira:A-2", time.Now())
+	s.Dismiss("old-jira:A-9", time.Now())
+
+	if err := s.Keep([]string{"jira"}); err != nil {
+		t.Fatal(err)
+	}
+	items, _ := s.Items()
+	if len(items) != 1 || items[0].ID != "jira:A-1" {
+		t.Errorf("items = %+v", items)
+	}
+	if syncs, _ := s.Syncs(); len(syncs) != 1 || syncs["jira"].Last.IsZero() {
+		t.Errorf("syncs = %+v", syncs)
+	}
+	if n, _ := s.ResetDismissed(); n != 1 { // only jira's dismissal was left
+		t.Errorf("dismissed left = %d", n)
+	}
+	if err := s.Keep(nil); err != nil { // no sources at all
+		t.Fatal(err)
+	}
+	if items, _ := s.Items(); len(items) != 0 {
+		t.Errorf("items after Keep(nil) = %+v", items)
+	}
+}

@@ -266,7 +266,8 @@ func applied(cfg config.Config, build func(config.Config) ([]sources.Instance, e
 	return settingsSavedMsg{cfg: cfg, srcs: srcs}
 }
 
-// deleteSource removes src from the config and its secrets from the keyring.
+// deleteSource removes src from the config, its secrets from the keyring
+// and its items, sync state and dismissals from the cache.
 func (m Model) deleteSource(src config.Source) tea.Cmd {
 	cfg := config.Config{}
 	for _, s := range m.cfg.Sources {
@@ -275,11 +276,14 @@ func (m Model) deleteSource(src config.Source) tea.Cmd {
 		}
 	}
 	m.settings.saving = true
-	path, build := m.opts.ConfigPath, m.opts.Sources
+	path, build, st := m.opts.ConfigPath, m.opts.Sources, m.opts.Store
 	return func() tea.Msg {
 		config.DeleteSecrets(src)
 		if err := config.Save(path, cfg); err != nil {
 			return settingsSavedMsg{err: err}
+		}
+		if err := st.Keep(cfg.Names()); err != nil {
+			slog.Warn("forget deleted source", "source", src.Name, "err", err)
 		}
 		return applied(cfg, build)
 	}
