@@ -1,5 +1,10 @@
 <p align="center"><img src="docs/logo.svg" alt="Docket" width="420"></p>
 
+<p align="center">
+  <a href="https://github.com/alibori/docket-tui/actions/workflows/test.yml"><img src="https://github.com/alibori/docket-tui/actions/workflows/test.yml/badge.svg" alt="test"></a>
+  <a href="https://github.com/alibori/docket-tui/actions/workflows/lint.yml"><img src="https://github.com/alibori/docket-tui/actions/workflows/lint.yml/badge.svg" alt="lint"></a>
+</p>
+
 # docket
 
 A terminal planner that shows what to work on today, this week and this
