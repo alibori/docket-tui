@@ -16,9 +16,9 @@ import (
 
 	"github.com/alibori/docket-tui/internal/config"
 	"github.com/alibori/docket-tui/internal/model"
+	"github.com/alibori/docket-tui/internal/refresh"
 	"github.com/alibori/docket-tui/internal/sources"
 	"github.com/alibori/docket-tui/internal/store"
-	"github.com/alibori/docket-tui/internal/sync"
 )
 
 // Drives the model through every keybinding on demo data and checks each
@@ -757,7 +757,7 @@ func TestReadMailAndMarkRead(t *testing.T) {
 func syncDemo(t *testing.T, st *store.Store) {
 	t.Helper()
 	for _, in := range sources.DemoInstances() {
-		if r := sync.Run(context.Background(), st, in); r.Err != nil {
+		if r := refresh.Run(context.Background(), st, in); r.Err != nil {
 			t.Fatal(r.Err)
 		}
 	}
@@ -770,7 +770,7 @@ func TestTwoSourcesOneTab(t *testing.T) {
 	defer st.Close()
 	srcs := append(sources.DemoInstances(), sources.Instance{Name: "linear", Label: "Linear", Src: sources.Demo{Part: "issues"}})
 	for _, in := range srcs {
-		sync.Run(context.Background(), st, in)
+		refresh.Run(context.Background(), st, in)
 	}
 	var m tea.Model = New(Options{Store: st, Config: config.Defaults(), Sources: func(config.Config) ([]sources.Instance, error) { return srcs, nil }})
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 140, Height: 60})

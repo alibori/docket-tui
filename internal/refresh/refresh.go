@@ -1,7 +1,7 @@
-// Package sync fetches one source and writes the result to the store.
+// Package refresh fetches one source and writes the result to the store.
 // The UI runs one Run per source in its own tea.Cmd, so sources are
 // concurrent and a slow or failing one never blocks the others.
-package sync
+package refresh
 
 import (
 	"context"

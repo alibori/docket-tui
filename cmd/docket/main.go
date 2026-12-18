@@ -9,15 +9,15 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	gosync "sync"
+	"sync"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/alibori/docket-tui/internal/config"
+	"github.com/alibori/docket-tui/internal/refresh"
 	"github.com/alibori/docket-tui/internal/sources"
 	"github.com/alibori/docket-tui/internal/store"
-	docketsync "github.com/alibori/docket-tui/internal/sync"
 	"github.com/alibori/docket-tui/internal/ui"
 )
 
@@ -110,7 +110,7 @@ func run() error {
 	// request still running is stopped instead of carrying on after exit.
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	opts.Ctx, opts.Jobs = ctx, &gosync.WaitGroup{}
+	opts.Ctx, opts.Jobs = ctx, &sync.WaitGroup{}
 
 	slog.Info("start", "demo", *demo, "db", dbPath)
 	_, err = tea.NewProgram(ui.New(opts)).Run()
@@ -143,7 +143,7 @@ func printItems(st *store.Store, srcs []sources.Instance, all bool) error {
 		if in.OnDemand && !all {
 			continue
 		}
-		if r := docketsync.Run(context.Background(), st, in); r.Err != nil {
+		if r := refresh.Run(context.Background(), st, in); r.Err != nil {
 			fmt.Fprintf(os.Stderr, "%s: %v\n", r.Source, r.Err)
 		} else {
 			fmt.Fprintf(os.Stderr, "%s: %d items\n", r.Source, r.Count)

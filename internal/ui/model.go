@@ -9,7 +9,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
-	gosync "sync"
+	"sync"
 	"time"
 
 	"charm.land/bubbles/v2/key"
@@ -20,9 +20,9 @@ import (
 
 	"github.com/alibori/docket-tui/internal/config"
 	"github.com/alibori/docket-tui/internal/model"
+	"github.com/alibori/docket-tui/internal/refresh"
 	"github.com/alibori/docket-tui/internal/sources"
 	"github.com/alibori/docket-tui/internal/store"
-	"github.com/alibori/docket-tui/internal/sync"
 )
 
 type viewKind int
@@ -58,7 +58,7 @@ type Options struct {
 	// Ctx is cancelled when docket quits: running syncs (and the claude
 	// process) stop. Jobs counts them so main can wait for that.
 	Ctx       context.Context
-	Jobs      *gosync.WaitGroup
+	Jobs      *sync.WaitGroup
 	NoticeErr bool // show Notice as an error (red)
 }
 
@@ -110,7 +110,7 @@ type (
 		syncs map[string]store.SyncState
 		err   error
 	}
-	syncDoneMsg sync.Result
+	syncDoneMsg refresh.Result
 	refreshMsg  struct{ all bool }
 	clockMsg    time.Time
 	tickMsg     struct {
@@ -150,7 +150,7 @@ func New(opts Options) Model {
 		opts.Ctx = context.Background()
 	}
 	if opts.Jobs == nil {
-		opts.Jobs = &gosync.WaitGroup{}
+		opts.Jobs = &sync.WaitGroup{}
 	}
 	ti := textinput.New()
 	ti.Prompt = ""
@@ -289,7 +289,7 @@ func (m *Model) refreshOne(in sources.Instance) tea.Cmd {
 	}
 	m.running[in.Name] = true
 	st := m.opts.Store
-	return m.job(func(ctx context.Context) tea.Msg { return syncDoneMsg(sync.Run(ctx, st, in)) })
+	return m.job(func(ctx context.Context) tea.Msg { return syncDoneMsg(refresh.Run(ctx, st, in)) })
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
