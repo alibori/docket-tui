@@ -2,6 +2,7 @@ package sources
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -493,10 +494,10 @@ func claudeItem(raw json.RawMessage, now time.Time) (model.Item, error) {
 		}
 	}
 	it.Detail = mailDetail(t)
-	key := it.URL
-	if key == "" {
-		key = strings.ToLower(it.Title)
-	}
+	// The id keys dismissals, so it must not change when Claude words the
+	// title differently, nor merge two threads with the same title: the
+	// thread id when there is one, else the link, else the title.
+	key := cmp.Or(it.Ref, it.URL, strings.ToLower(it.Title))
 	sum := sha256.Sum256([]byte(key))
 	it.ID = hex.EncodeToString(sum[:6])
 	return it, nil

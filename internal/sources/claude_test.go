@@ -61,6 +61,22 @@ func TestParseClaudeClean(t *testing.T) {
 	}
 }
 
+// The thread id keys an item: two threads with the same title stay apart,
+// and a reworded title keeps the id (and so a dismissal).
+func TestParseClaudeThreadID(t *testing.T) {
+	items, err := parseClaude(outer(`[
+	  {"title": "Reply to John", "kind": "needs_reply", "url": null, "thread_id": "t1"},
+	  {"title": "Reply to John", "kind": "needs_reply", "url": null, "thread_id": "t2"}
+	]`, false), now)
+	if err != nil || len(items) != 2 || items[0].ID == items[1].ID {
+		t.Fatalf("items=%+v err=%v", items, err)
+	}
+	again, _ := parseClaude(outer(`[{"title": "Answer John's question", "kind": "needs_reply", "thread_id": "t1"}]`, false), now)
+	if len(again) != 1 || again[0].ID != items[0].ID {
+		t.Errorf("reworded title changed the id: %+v", again)
+	}
+}
+
 func TestParseClaudeSurroundingText(t *testing.T) {
 	out := outer("Here is what needs your attention:\n```json\n[{\"title\":\"Approve the invoice\",\"source\":\"mail\",\"kind\":\"task\",\"due\":\"2026-12-18T17:00:00+01:00\",\"url\":null}]\n```\nLet me know if you need more.", false)
 	items, err := parseClaude(out, now)
