@@ -488,9 +488,10 @@ source still returns it) to bring back any one, and
   height (`docs/logo.svg`). Terminals that draw pictures (kitty, Ghostty,
   WezTerm, iTerm2, Sixel ones) show it above the tabs, 3 rows tall, from
   PNGs embedded in the binary (`internal/ui/assets`, exported from the SVG
-  at 180 px high, light and dark), when the terminal has at least 26 rows;
-  otherwise it is the text `Docket•` at the start of the tab row, which
-  costs no row. To re-export
+  at 180 px high, light and dark; their empty left margin is cut off when
+  loaded, so the D lines up with the tabs), when the terminal has at least
+  26 rows; otherwise it is the text `Docket•` at the start of the tab row,
+  which costs no row. To re-export
   after changing the SVG: `inkscape docs/logo.svg --export-type=png
   --export-height=180 --export-filename=internal/ui/assets/logo-light.png`
   (and the same with the ink set to #fcfcfc for logo-dark.png).

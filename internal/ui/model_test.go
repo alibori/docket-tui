@@ -685,6 +685,9 @@ func TestLogo(t *testing.T) {
 	// Kitty, tall window: the picture over 3 blank rows, then the tabs.
 	m := newModel(40, tea.ImageProtocolKitty)
 	imgs := m.View().Images
+	if emptyColumn(logoDark, logoDark.Bounds().Min.X) || emptyColumn(logoLight, logoLight.Bounds().Min.X) {
+		t.Error("the picture keeps an empty margin on the left: the D won't line up with the tabs")
+	}
 	if len(imgs) != 1 || imgs[0].Image != logoDark || imgs[0].X != 1 || imgs[0].Y != 0 || imgs[0].Height != logoRows {
 		t.Fatalf("images = %+v", imgs)
 	}

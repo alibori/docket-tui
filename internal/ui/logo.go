@@ -21,12 +21,31 @@ var (
 	logoDark  = mustPNG(logoDarkPNG)
 )
 
+// mustPNG decodes an embedded PNG and cuts off its empty columns on the
+// left, so the D lines up with the tabs under it. The top and bottom
+// padding stay: the picture's height in rows counts on them.
 func mustPNG(b []byte) image.Image {
 	img, err := png.Decode(bytes.NewReader(b))
 	if err != nil {
 		panic(err) // embedded at build time: only a broken file can fail
 	}
-	return img
+	r := img.Bounds()
+	for r.Min.X < r.Max.X && emptyColumn(img, r.Min.X) {
+		r.Min.X++
+	}
+	return img.(interface {
+		SubImage(image.Rectangle) image.Image
+	}).SubImage(r)
+}
+
+// emptyColumn reports whether column x of img is fully transparent.
+func emptyColumn(img image.Image, x int) bool {
+	for y := img.Bounds().Min.Y; y < img.Bounds().Max.Y; y++ {
+		if _, _, _, a := img.At(x, y).RGBA(); a != 0 {
+			return false
+		}
+	}
+	return true
 }
 
 const (
