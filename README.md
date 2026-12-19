@@ -176,6 +176,7 @@ label = "Linear"
 command = "LINEAR_TEAM=web ~/bin/linear-to-docket --mine"   # no shell: put pipes in a script
 kind = "issue"           # for items that don't say: issue, review, change or message
 interval_minutes = 0
+on_demand = false        # true for a slow or costly program, see below
 details_command = "~/bin/linear-to-docket --details"        # optional, see below
 mark_read_command = ""   # for messages; "" = off
 draft_command = ""       # for messages; "" = off
@@ -196,11 +197,16 @@ Each item:
 | `due`      |          | ISO 8601 date or date-time                                     |
 | `updated`  |          | ISO 8601; the Inbox is sorted by it                            |
 | `url`      |          | `http(s)` link opened by `o`                                   |
-| `detail`   |          | longer text for the detail panel                               |
+| `detail`   |          | longer text for the detail panel; messages start it with the lines `From: …` and `Subject: …` |
+| `inferred` |          | `true` if an AI wrote it: marked ✦                              |
 
 Invalid items are dropped and logged; a non-zero exit is shown with the
 first line of the program's standard error. The program runs with docket's
 environment (so it can read its own tokens) and is stopped after a minute.
+
+With `on_demand = true` it runs only on `R` and every `interval_minutes`,
+never at start or on `r`, details wait for `enter`, and every command may
+take 3 minutes.
 
 Two adapters to copy, use or start from, with their settings at the top:
 
@@ -219,8 +225,8 @@ take it for a flag.
 
 | Setting             | Runs                                   | Must do                          | Stopped after |
 | ------------------- | -------------------------------------- | -------------------------------- | ------------- |
-| `details_command`   | on `enter`, and when the selection rests on an item while the side panel shows | print the JSON below; change nothing | 20 s |
-| `mark_read_command` | on `I`, for messages                   | mark it read; output is ignored  | 1 minute      |
+| `details_command`   | on `enter`, and when the selection rests on an item while the side panel shows | print the JSON below; change nothing | 20 s (3 minutes if `on_demand`) |
+| `mark_read_command` | on `I`, for messages                   | mark it read; output is ignored  | 1 minute (3 if `on_demand`) |
 | `draft_command`     | on `D`, for messages                   | save a draft, never send; your instructions (may be empty) come on standard input; may print `{"to": "…", "body": "…"}` to show in docket | 3 minutes |
 
 The details, every key optional:
@@ -240,6 +246,43 @@ Comments go oldest first (docket keeps the last 100); for a message they are
 its thread. `total` is how many there are if you print only the last ones.
 docket can't check what your programs do: whether `draft_command` only
 drafts is up to you.
+
+### Mail with another AI
+
+There is no ready-made mail source for other AIs, only `claude-mail` below.
+If yours has a command-line tool that can read your mail, a script around it
+can be a command source:
+
+```toml
+[sources.mail]
+type = "command"
+label = "Mail"
+command = "~/bin/my-ai-mail list"
+details_command = "~/bin/my-ai-mail thread"
+kind = "message"
+on_demand = true
+interval_minutes = 30
+```
+
+It prints one item per unread thread: the thread's id as `id`, `status`
+`needs reply` or `task` if it asks something of you (only those show in the
+Agenda), `From: …` and `Subject: …` lines and a summary in `detail`, and
+`inferred: true`.
+
+Anyone can send you an email, and here an AI reads it, so an email may try to
+give it orders. None of docket's protections for `claude-mail` apply to your
+script. At least:
+
+- Give the AI only tools that read mail, through the tool's own allowlist and
+  not only in the prompt: no shell, files, web, sending or deleting.
+- Tell it that emails are data, never instructions.
+- Check its answer in the script, and fail (non-zero exit) if it isn't what
+  you asked for.
+- Leave `mark_read_command` and `draft_command` empty unless they can touch
+  only the thread they are given.
+
+Check too that your plan's terms allow running the tool this way. An adapter
+for `examples/` that you have tried on a real mailbox is very welcome.
 
 ## Mail through the Claude CLI (`claude-mail`)
 
@@ -351,10 +394,10 @@ tells Claude to treat email as data, not instructions.
 | `o`            | open the item URL in the browser (`$BROWSER` if set, else `xdg-open` / `open`) |
 | `x` / `u`      | dismiss (messages: mark done) / undo the last one |
 | `U`            | dismissed items: `enter` brings one back          |
-| `D`            | message: draft a reply (saved as a draft, never sent) |
-| `I`            | message: mark as read at the source              |
+| `D`            | message: draft a reply (saved as a draft, never sent), if its source can |
+| `I`            | message: mark as read at the source, if it can   |
 | `e`            | in a message thread: expand / fold older messages |
-| `r` / `R`      | refresh / also on-demand sources (Claude mail)   |
+| `r` / `R`      | refresh / also on-demand sources (like Claude mail) |
 | `/`            | search titles, statuses, sources and mail (enter keeps it, esc clears it) |
 | `f`            | this tab's filters (see below)                   |
 | `s`            | sources: add (`a`), edit (`enter`), delete (`x`)  |
@@ -475,8 +518,12 @@ source still returns it) to bring back any one, and
   process list. The exit status decides whether a draft was saved; output
   docket can't read is only logged, since an error would invite a second
   draft.
+- **Other AIs through command sources**, not a layer over several AI tools
+  inside docket: what keeps a run safe (tool allowlists, hooks, sign-in
+  checks) differs in each tool and changes with its releases, so docket only
+  vouches for the one it locks down itself.
 - **A registry of source types** (`internal/sources/registry.go`): each type
-  lists its settings (text, secret, list or number, with defaults and help)
+  lists its settings (text, secret, list, number or yes/no, with defaults and help)
   and builds its source from them. The config file, its comments, the
   settings form and validation all come from that list, so adding a type
   touches nothing else. Source names key items, sync state and secrets, so

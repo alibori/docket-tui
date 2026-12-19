@@ -473,7 +473,7 @@ func (m Model) mainHints() []string {
 		}
 		hints = append(hints, m.hint("enter", "details"), m.hint("o", "browser"), m.hint("x", done))
 		if ok && it.Kind == model.KindMessage {
-			hints = append(hints, m.hint("D", "draft reply"), m.hint("I", "mark read"))
+			hints = append(hints, m.messageHints(it)...)
 		}
 	}
 	if m.filter.Value() != "" {
@@ -484,6 +484,18 @@ func (m Model) mainHints() []string {
 		hints = append(hints, m.hint("← →", strings.ToLower(viewTitles[m.view])))
 	}
 	return append(hints, m.hint("r", "refresh"), m.hint("s", "settings"))
+}
+
+// messageHints are the keys for what a message's source can do with it.
+func (m Model) messageHints(it model.Item) []string {
+	var hints []string
+	if _, ok := sources.DrafterOf(m.sourceOf(it)); ok {
+		hints = append(hints, m.hint("D", "draft reply"))
+	}
+	if _, ok := sources.MailActorOf(m.sourceOf(it)); ok {
+		hints = append(hints, m.hint("I", "mark read"))
+	}
+	return hints
 }
 
 // scrollHint says how far a popup of n lines is scrolled.

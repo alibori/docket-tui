@@ -25,6 +25,7 @@ type Command struct {
 	MarkAs   program // marks one message read at its source (MarkRead)
 	Reply    program // saves a reply draft to one message (Draft)
 	ItemKind string  // for items that don't say theirs
+	Slow     bool    // on demand, like an AI run: gets slowTimeout
 }
 
 // program is a command line, run without a shell. The zero value is "off".
@@ -37,8 +38,16 @@ type program struct {
 // Time limits: a program that hangs is stopped.
 const (
 	commandTimeout = time.Minute
-	draftTimeout   = 3 * time.Minute // it may ask an AI, like a Claude run
+	slowTimeout    = 3 * time.Minute // as long as a Claude run gets
 )
+
+// timeout is how long a run of c may take, other than a draft.
+func (c Command) timeout() time.Duration {
+	if c.Slow {
+		return slowTimeout
+	}
+	return commandTimeout
+}
 
 // newProgram reads a command line from the settings; an empty one is off.
 func newProgram(line string) (program, error) {
@@ -100,12 +109,13 @@ type commandItem struct {
 	Updated  *string `json:"updated"`
 	URL      string  `json:"url"`
 	Detail   string  `json:"detail"`
+	Inferred bool    `json:"inferred"`
 }
 
 // Fetch runs the list program and reads its standard output: a JSON array
 // of items. Invalid elements are dropped and logged.
 func (c Command) Fetch(ctx context.Context, _ time.Time) ([]model.Item, error) {
-	out, err := c.List.run(ctx, commandTimeout, "")
+	out, err := c.List.run(ctx, c.timeout(), "")
 	if err != nil {
 		return nil, err
 	}
@@ -114,7 +124,7 @@ func (c Command) Fetch(ctx context.Context, _ time.Time) ([]model.Item, error) {
 
 // Details runs the details program for one item; see parseDetails.
 func (c Command) Details(ctx context.Context, id string) (Details, error) {
-	out, err := c.Show.runFor(ctx, commandTimeout, "", id)
+	out, err := c.Show.runFor(ctx, c.timeout(), "", id)
 	if err != nil {
 		return Details{}, err
 	}
@@ -160,7 +170,7 @@ func parseDetails(out []byte) (Details, error) {
 // MarkRead runs the mark-read program for one message; exit status 0 means
 // it is read.
 func (c Command) MarkRead(ctx context.Context, id string) error {
-	_, err := c.MarkAs.runFor(ctx, commandTimeout, "", id)
+	_, err := c.MarkAs.runFor(ctx, c.timeout(), "", id)
 	return err
 }
 
@@ -169,7 +179,7 @@ func (c Command) MarkRead(ctx context.Context, id string) error {
 // output docket can't read is only logged: an error would invite a second
 // draft.
 func (c Command) Draft(ctx context.Context, id, instructions string) (Draft, error) {
-	out, err := c.Reply.runFor(ctx, draftTimeout, instructions, id)
+	out, err := c.Reply.runFor(ctx, slowTimeout, instructions, id)
 	if err != nil {
 		return Draft{}, err
 	}
@@ -218,7 +228,7 @@ func commandToItem(raw json.RawMessage, kind string, now time.Time) (model.Item,
 		return model.Item{}, fmt.Errorf("priority %d is not 0 to 5", c.Priority)
 	}
 	it := model.Item{ID: c.ID, Title: c.Title, Kind: cmp.Or(c.Kind, kind), Status: c.Status, Stage: c.Stage,
-		Priority: c.Priority, Detail: c.Detail, UpdatedAt: now, Ref: c.ID}
+		Priority: c.Priority, Detail: c.Detail, UpdatedAt: now, Ref: c.ID, Inferred: c.Inferred}
 	if !slices.Contains(model.Kinds, it.Kind) {
 		return model.Item{}, fmt.Errorf("kind %q is not one of %s", it.Kind, strings.Join(model.Kinds, ", "))
 	}
@@ -254,6 +264,8 @@ var commandType = Type{
 			Help: "What its items are when they don't say: issue, review, change or message. It decides their tab."},
 		{Key: "interval_minutes", Label: "Refresh (min)", Kind: Number, Default: "0",
 			Help: "Minutes between automatic refreshes, besides at start and on r. 0 = only then."},
+		{Key: "on_demand", Label: "Only on demand", Kind: Bool, Default: "no",
+			Help: "yes for a slow or costly program, such as one that asks an AI: it then runs only on R and every Refresh (min), not at start or on r; details wait for enter; and it may take 3 minutes."},
 		{Key: "details_command", Label: "Details command", Placeholder: "~/bin/linear-to-docket --details",
 			Help: "Optional. Prints one item's full text and comments as JSON; docket adds the item's id as the last argument. It also runs when the selection rests on an item, so it must be quick and change nothing."},
 		{Key: "mark_read_command", Label: "Mark-read command",
@@ -265,7 +277,10 @@ var commandType = Type{
 		if s.Str("command") == "" {
 			return nil, errors.New("the command can't be empty")
 		}
-		c := Command{ItemKind: s.Str("kind")}
+		if _, ok := s["on_demand"].(bool); !ok { // a wrong type must not turn a costly source loose
+			return nil, errors.New("on_demand must be true or false")
+		}
+		c := Command{ItemKind: s.Str("kind"), Slow: s.Bool("on_demand")}
 		if !slices.Contains(model.Kinds, c.ItemKind) {
 			return nil, fmt.Errorf("kind %q is not one of %s", c.ItemKind, strings.Join(model.Kinds, ", "))
 		}

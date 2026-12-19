@@ -735,6 +735,9 @@ esac
 		t.Errorf("D without a draft command:\n%s", screen())
 	}
 	do(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if s := screen(); !strings.Contains(s, "mark read") || strings.Contains(s, "draft reply") {
+		t.Errorf("the footer should offer only what the source can do:\n%s", s)
+	}
 	do(cmd())
 	if !strings.Contains(screen(), "Lunch on Friday?") {
 		t.Errorf("details:\n%s", screen())

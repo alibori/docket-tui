@@ -191,3 +191,23 @@ func TestSaveQuotesOddNames(t *testing.T) {
 		t.Fatalf("reload: %+v, %v", got.Sources, err)
 	}
 }
+
+// on_demand survives the file and reaches the built source.
+func TestOnDemandCommand(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := Save(path, Config{Sources: []Source{
+		{Name: "ai", Type: "command", Values: sources.Settings{"command": "sh", "on_demand": true}},
+		{Name: "plain", Type: "command", Values: sources.Settings{"command": "sh"}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	cfg, _, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srcs, err := cfg.Instances(sources.Env{})
+	if err != nil || len(srcs) != 2 || !srcs[0].OnDemand || !srcs[0].Src.(sources.Command).Slow ||
+		srcs[1].OnDemand || srcs[1].Src.(sources.Command).Slow {
+		t.Errorf("built %+v, %v", srcs, err)
+	}
+}

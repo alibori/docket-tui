@@ -134,6 +134,16 @@ func TestFieldParseFormat(t *testing.T) {
 			t.Errorf("%q accepted", bad)
 		}
 	}
+	yes := Field{Key: "b", Label: "Only", Kind: Bool, Default: "no"}
+	for typed, want := range map[string]bool{"": false, "no": false, "Yes": true, "true": true} {
+		v, err := yes.Parse(typed)
+		if v != want || err != nil || yes.Format(Settings{"b": v}) != map[bool]string{true: "yes", false: "no"}[want] {
+			t.Errorf("bool %q = %v, %v", typed, v, err)
+		}
+	}
+	if _, err := yes.Parse("maybe"); err == nil {
+		t.Error("bool: maybe accepted")
+	}
 	if got := list.Format(Settings{"l": []any{"x", "y"}}); got != "x, y" {
 		t.Errorf("format = %q", got)
 	}

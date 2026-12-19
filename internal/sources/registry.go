@@ -20,6 +20,7 @@ const (
 	Secret           // kept in the OS keyring, never in the config file
 	List             // comma-separated in the form, an array in the file
 	Number           // a whole number, 0 or more
+	Bool             // yes or no in the form, true or false in the file
 )
 
 // Field is one setting of a source type.
@@ -31,7 +32,7 @@ type Field struct {
 	Env                           string // Secret only: a variable that overrides it
 }
 
-// Settings are one source's values by field key: string, []string or int
+// Settings are one source's values by field key: string, []string, int or bool
 // (as set by the form), or what the config file decoded ([]any, int64).
 type Settings map[string]any
 
@@ -70,6 +71,12 @@ func (s Settings) Int(key string) int {
 	return 0
 }
 
+// Bool is the yes/no setting key; false if unset.
+func (s Settings) Bool(key string) bool {
+	v, _ := s[key].(bool)
+	return v
+}
+
 // Parse turns what was typed in the form into a setting value.
 func (f Field) Parse(typed string) (any, error) {
 	typed = strings.TrimSpace(typed)
@@ -91,6 +98,14 @@ func (f Field) Parse(typed string) (any, error) {
 			return nil, fmt.Errorf("%s: write a whole number, like %s", f.Label, cmp.Or(f.Default, "10"))
 		}
 		return n, nil
+	case Bool:
+		switch strings.ToLower(cmp.Or(typed, f.Default)) {
+		case "yes", "y", "true":
+			return true, nil
+		case "no", "n", "false", "":
+			return false, nil
+		}
+		return nil, fmt.Errorf("%s: write yes or no", f.Label)
 	}
 	return typed, nil
 }
@@ -105,6 +120,11 @@ func (f Field) Format(s Settings) string {
 			return f.Default
 		}
 		return strconv.Itoa(s.Int(f.Key))
+	case Bool:
+		if s.Bool(f.Key) {
+			return "yes"
+		}
+		return "no"
 	}
 	return s.Str(f.Key)
 }
@@ -119,7 +139,9 @@ type Env struct {
 type Type struct {
 	Name, Label, About string
 	Fields             []Field
-	OnDemand           bool // refresh only on R and its interval (slow or costly)
+	// OnDemand types refresh only on R and their interval (slow or costly).
+	// Others may offer it as a Bool field called on_demand.
+	OnDemand bool
 	// New builds the source from complete settings (defaults filled in,
 	// secrets resolved, required ones present) or says what is wrong.
 	New func(s Settings, env Env) (Source, error)

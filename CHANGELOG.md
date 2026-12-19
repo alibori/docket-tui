@@ -8,10 +8,13 @@ before 1.0, a minor version may change behaviour.
 ### Added
 - Command sources can show an item in full, mark a message read and draft a
   reply, with `details_command`, `mark_read_command` and `draft_command`.
+- Command sources can be `on_demand` (slow or costly programs, such as an
+  AI) and mark items as read by AI (`inferred`).
 - `examples/` has command source adapters for GitLab and Linear.
 - The settings form scrolls when it has more fields than the window has rows.
 
 ### Changed
+- The footer offers `D` and `I` only for sources that can draft or mark read.
 - A first run starts without sources instead of with GitHub; existing
   configs are not touched.
 - Messages about drafting and mail no longer name Claude.

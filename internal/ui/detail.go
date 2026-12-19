@@ -171,7 +171,7 @@ func (m Model) detailContent(w int) []string {
 	case e.loading && it.Kind == model.KindMessage:
 		wait := "Fetching the message… " + elapsed(e.started, m.now)
 		if in, _ := m.inst(it.Source); in.OnDemand {
-			wait += " (an AI run can take up to a minute)"
+			wait += " (it can take a minute or more)"
 		}
 		return append(m.detailLines(it, w), "", m.st.muted.Render(wait))
 	case e.loading:
@@ -264,7 +264,7 @@ func (m Model) detailHints() []string {
 	}
 	hints := []string{m.hint("esc", "close"), m.hint("o", "browser")}
 	if it.Kind == model.KindMessage {
-		hints = append(hints, m.hint("x", "done"), m.hint("D", "draft reply"), m.hint("I", "mark read"))
+		hints = append(append(hints, m.hint("x", "done")), m.messageHints(it)...)
 		if e := m.details[it.ID]; len(e.d.Comments) > 1 && !e.loading {
 			hints = append(hints, m.hint("e", map[bool]string{false: "expand all", true: "fold"}[m.expanded]))
 		}
