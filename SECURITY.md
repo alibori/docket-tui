@@ -23,9 +23,13 @@ Claude's answer, an email) is treated as untrusted:
 - Tokens live in the OS keyring (or `$DOCKET_<NAME>_<KEY>`), never in
   `config.toml`, and are never logged. The config file is written with mode
   0600, the cache and log directories with 0700.
-- Command sources run without a shell, with a one-minute timeout.
-- docket never writes to a source, except the two mail actions below, each
-  only when you press its key.
+- Command sources run without a shell and with a time limit. An item's id
+  is passed as one argument, and refused if it starts with `-`.
+- docket never writes to a source, except two actions on messages, each only
+  when you press its key: marking one read (`I`) and saving a reply draft
+  (`D`). For `claude-mail` docket enforces that, as below. For a command
+  source they are off until you name a program, and what that program does is
+  yours to trust: docket can't check that it only drafts.
 
 ## The Claude mail run
 

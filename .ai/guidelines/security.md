@@ -13,8 +13,9 @@ email) is **untrusted data**.
 - **Secrets never touch `config.toml`**: `Secret` fields go to the OS keyring
   as `<name>.<key>`, overridable by `$DOCKET_<NAME>_<KEY>`. Never log a
   token. `config.toml` is written with mode 0600; state dirs 0700.
-- **Command sources** run without a shell (`splitCommandLine`), with a
-  one-minute timeout.
+- **Command sources** run without a shell (`splitCommandLine`), with a time
+  limit. Item ids go to them only through `program.runFor`: one argument,
+  refused if it could be taken for a flag.
 - **The `claude` run is locked down** (see skill `change-claude-run`); its
   layers must all stay:
   1. `apiEnv` stripped from the child environment (`childEnv`).

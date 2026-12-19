@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 	"strings"
 
 	"charm.land/bubbles/v2/textinput"
@@ -352,6 +353,15 @@ func (m Model) settingsView(h int) string {
 		lines = append(lines, "", m.st.soft.Render("Saving…"))
 	case f.err != "":
 		lines = append(lines, "", m.st.err.Width(textW).Render(model.Clean(f.err, false)))
+	}
+	lines = strings.Split(strings.Join(lines, "\n"), "\n") // a wrapped help text is several
+	if over := len(lines) - (h - 4); f.screen == scrEdit && over > 0 {
+		// Too many fields for the window (its border and padding take 4
+		// rows): show those around the focused one.
+		const first = 3 // after the title, what the type is, and a blank row
+		n := max(1, len(f.inputs)-over)
+		top := min(max(0, f.focus-n/2), len(f.inputs)-n)
+		lines = slices.Concat(lines[:first], lines[first+top:first+top+n], lines[first+len(f.inputs):])
 	}
 	box := m.st.box.Render(strings.Join(lines, "\n"))
 	return lipgloss.Place(m.w, h, lipgloss.Center, lipgloss.Center, box)

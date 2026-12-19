@@ -206,7 +206,7 @@ func (m Model) rightPane(w, h int) string {
 	case ok:
 		lines = append([]string{""}, m.detailContent(w)...)
 		_, fetched := m.details[it.ID]
-		_, can := m.sourceOf(it).(sources.Detailer)
+		_, can := sources.DetailerOf(m.sourceOf(it))
 		switch {
 		case len(lines) > h:
 			lines = append(lines[:h-1], m.hint("enter", "read all"))

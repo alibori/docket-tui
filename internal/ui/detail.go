@@ -164,12 +164,16 @@ func (m Model) detailContent(w int) []string {
 	e, fetched := m.details[it.ID]
 	switch {
 	case !fetched:
-		if _, ok := m.sourceOf(it).(sources.Detailer); ok && it.Kind == model.KindMessage && it.Ref != "" {
+		if _, ok := sources.DetailerOf(m.sourceOf(it)); ok && it.Kind == model.KindMessage && it.Ref != "" {
 			return append(m.detailLines(it, w), "", m.st.muted.Render("Press enter to read the whole message."))
 		}
 		return m.detailLines(it, w)
 	case e.loading && it.Kind == model.KindMessage:
-		return append(m.detailLines(it, w), "", m.st.muted.Render("Fetching the message… "+elapsed(e.started, m.now)+" (an AI run can take up to a minute)"))
+		wait := "Fetching the message… " + elapsed(e.started, m.now)
+		if in, _ := m.inst(it.Source); in.OnDemand {
+			wait += " (an AI run can take up to a minute)"
+		}
+		return append(m.detailLines(it, w), "", m.st.muted.Render(wait))
 	case e.loading:
 		return append(m.detailLines(it, w), "", m.st.muted.Render("Loading description and comments…"))
 	case e.err != nil && it.Kind == model.KindMessage:
@@ -217,7 +221,11 @@ func (m Model) detailContent(w int) []string {
 		lines = append(lines, m.st.muted.Render("No comments."))
 	}
 	for _, c := range e.d.Comments {
-		lines = append(lines, "", m.st.text.Render(c.Author)+m.st.muted.Render(" · "+ago(c.When, m.now)))
+		head := m.st.text.Render(c.Author)
+		if !c.When.IsZero() {
+			head += m.st.muted.Render(" · " + ago(c.When, m.now))
+		}
+		lines = append(lines, "", head)
 		for _, para := range strings.Split(c.Text, "\n") {
 			lines = append(lines, wrap(m.st.soft.PaddingLeft(2), para)...)
 		}

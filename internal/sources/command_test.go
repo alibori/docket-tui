@@ -2,6 +2,7 @@ package sources
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -61,7 +62,7 @@ func TestCommandFetch(t *testing.T) {
 
 	failing := filepath.Join(dir, "fails")
 	os.WriteFile(failing, []byte("#!/bin/sh\necho 'token expired' >&2\nexit 3\n"), 0o755)
-	if _, err := (Command{Program: failing, Kind: "issue"}).Fetch(context.Background(), time.Time{}); err == nil || !strings.Contains(err.Error(), "token expired") {
+	if _, err := (Command{List: program{Path: failing}, ItemKind: "issue"}).Fetch(context.Background(), time.Time{}); err == nil || !strings.Contains(err.Error(), "token expired") {
 		t.Errorf("err = %v", err)
 	}
 
@@ -69,9 +70,100 @@ func TestCommandFetch(t *testing.T) {
 		{"command": "no-such-program-docket"},
 		{"command": script, "kind": "meeting"},
 		{"command": ""},
+		{"command": script, "draft_command": "no-such-program-docket"},
 	} {
 		if _, err := commandType.New(commandType.WithDefaults(bad), Env{}); err == nil {
 			t.Errorf("%v accepted", bad)
+		}
+	}
+}
+
+// The optional programs get the item's id as one last argument, whatever is
+// in it, and the draft instructions as input.
+func TestCommandActions(t *testing.T) {
+	dir := t.TempDir()
+	script := filepath.Join(dir, "act")
+	os.WriteFile(script, []byte(`#!/bin/sh
+case "$1" in
+details) printf '{"body":"Full \\u001b[31mtext of %s","fields":[["Team","Web"]],"total":7,"comments":[{"author":"Ana","date":"2026-12-17T08:00:00Z","text":"Hi"},{"author":"Bo","text":"No date"}]}' "$2" ;;
+read) [ "$#" = 2 ] && printf '%s' "$2" >"$OUT" ;;
+draft) printf '{"to":"ana@example.com","body":"%s"}' "$(cat)" ;;
+mute) ;;
+fails) echo 'no such message' >&2; exit 1 ;;
+slow) sleep 30 ;;
+esac
+`), 0o755)
+	build := func(s Settings) Source {
+		t.Helper()
+		s["command"] = script
+		src, err := commandType.New(commandType.WithDefaults(s), Env{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return src
+	}
+	ctx := context.Background()
+
+	off := build(Settings{})
+	_, a := DetailerOf(off)
+	_, b := DrafterOf(off)
+	_, c := MailActorOf(off)
+	if a || b || c {
+		t.Errorf("actions without a program: details %v, draft %v, mark read %v", a, b, c)
+	}
+
+	out := filepath.Join(dir, "out")
+	on := build(Settings{"details_command": script + " details", "draft_command": script + " draft",
+		"mark_read_command": "OUT=" + out + " " + script + " read"})
+	show, ok1 := DetailerOf(on)
+	reply, ok2 := DrafterOf(on)
+	mark, ok3 := MailActorOf(on)
+	if !ok1 || !ok2 || !ok3 {
+		t.Fatal("a configured action is off")
+	}
+	d, err := show.Details(ctx, "A-1")
+	if err != nil || d.Body != "Full [31mtext of A-1" || d.Total != 7 || len(d.Comments) != 2 || d.Fields[0] != [2]string{"Team", "Web"} ||
+		d.Comments[0].When.IsZero() || !d.Comments[1].When.IsZero() {
+		t.Errorf("details = %+v, err = %v", d, err)
+	}
+	const odd = `a b; $(touch x) "q"`
+	if err := mark.MarkRead(ctx, odd); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(out); string(got) != odd {
+		t.Errorf("id passed as %q", got)
+	}
+	if err := mark.MarkRead(ctx, "--all"); err == nil {
+		t.Error("an id that looks like a flag was passed on")
+	}
+	if dr, err := reply.Draft(ctx, "A-1", "say yes"); err != nil || dr.To != "ana@example.com" || dr.Body != "say yes" {
+		t.Errorf("draft = %+v, err = %v", dr, err)
+	}
+
+	// Saved, but prints nothing: not a failure, or the user would draft twice.
+	quiet, _ := DrafterOf(build(Settings{"draft_command": script + " mute"}))
+	if _, err := quiet.Draft(ctx, "A-1", ""); err != nil {
+		t.Errorf("silent draft: %v", err)
+	}
+	failing, _ := DrafterOf(build(Settings{"draft_command": script + " fails"}))
+	if _, err := failing.Draft(ctx, "A-1", ""); err == nil || !strings.Contains(err.Error(), "no such message") {
+		t.Errorf("failing draft: %v", err)
+	}
+
+	// Closing the popup stops the program, and that is not an error to show.
+	slow, _ := DetailerOf(build(Settings{"details_command": script + " slow"}))
+	stopped, cancel := context.WithCancel(ctx)
+	time.AfterFunc(100*time.Millisecond, cancel)
+	start := time.Now()
+	if _, err := slow.Details(stopped, "A-1"); !errors.Is(err, context.Canceled) || time.Since(start) > 5*time.Second {
+		t.Errorf("stopped details: %v after %v", err, time.Since(start))
+	}
+}
+
+func TestParseDetailsBad(t *testing.T) {
+	for _, bad := range []string{"", "[]", `{"fields":[["one"]]}`, `{"comments":[{"date":"yesterday"}]}`} {
+		if _, err := parseDetails([]byte(bad)); err == nil {
+			t.Errorf("%q accepted", bad)
 		}
 	}
 }

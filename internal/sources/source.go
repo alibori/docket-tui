@@ -51,3 +51,32 @@ type Comment struct {
 type Detailer interface {
 	Details(ctx context.Context, id string) (Details, error)
 }
+
+// DetailerOf is src as a Detailer, if it can fetch items in full. Use these
+// rather than a type assertion: a command source always has the methods,
+// but only the programs its settings name.
+func DetailerOf(src Source) (Detailer, bool) {
+	if c, ok := src.(Command); ok && c.Show.Path == "" {
+		return nil, false
+	}
+	d, ok := src.(Detailer)
+	return d, ok
+}
+
+// DrafterOf is src as a Drafter, if it can draft replies.
+func DrafterOf(src Source) (Drafter, bool) {
+	if c, ok := src.(Command); ok && c.Reply.Path == "" {
+		return nil, false
+	}
+	d, ok := src.(Drafter)
+	return d, ok
+}
+
+// MailActorOf is src as a MailActor, if it can mark messages read.
+func MailActorOf(src Source) (MailActor, bool) {
+	if c, ok := src.(Command); ok && c.MarkAs.Path == "" {
+		return nil, false
+	}
+	a, ok := src.(MailActor)
+	return a, ok
+}

@@ -706,7 +706,7 @@ func (m Model) peek() tea.Cmd {
 		return nil
 	}
 	in, _ := m.inst(it.Source)
-	if _, can := in.Src.(sources.Detailer); !can || in.OnDemand {
+	if _, can := sources.DetailerOf(in.Src); !can || in.OnDemand {
 		return nil
 	}
 	if _, done := m.details[it.ID]; done {
@@ -898,7 +898,7 @@ func (m *Model) loadDetails(it model.Item) tea.Cmd {
 		return nil
 	}
 	in, _ := m.inst(it.Source)
-	d, ok := in.Src.(sources.Detailer)
+	d, ok := sources.DetailerOf(in.Src)
 	if !ok {
 		return nil
 	}
@@ -933,7 +933,7 @@ func (m Model) sourceOf(it model.Item) sources.Source {
 // list (the next check would anyway).
 func (m *Model) markRead() tea.Cmd {
 	it, ok := m.selected()
-	a, can := m.sourceOf(it).(sources.MailActor)
+	a, can := sources.MailActorOf(m.sourceOf(it))
 	switch {
 	case !ok:
 		return nil
@@ -941,7 +941,7 @@ func (m *Model) markRead() tea.Cmd {
 		m.flash, m.flashErr = "Only messages can be marked as read.", false
 		return nil
 	case !can:
-		m.flash, m.flashErr = m.label(it.Source)+" can't mark messages read.", false
+		m.flash, m.flashErr = m.label(it.Source)+" can't mark messages read. See its settings (s).", false
 		return nil
 	case it.Ref == "":
 		m.flash, m.flashErr = "This message has no thread to mark. Press R to check again, then retry.", true
@@ -964,7 +964,7 @@ func (m *Model) markRead() tea.Cmd {
 // startReply asks for instructions for a reply to the selected message.
 func (m *Model) startReply() tea.Cmd {
 	it, ok := m.selected()
-	_, can := m.sourceOf(it).(sources.Drafter)
+	_, can := sources.DrafterOf(m.sourceOf(it))
 	_, busy := m.drafting[it.ID]
 	switch {
 	case !ok:
@@ -972,7 +972,7 @@ func (m *Model) startReply() tea.Cmd {
 	case it.Kind != model.KindMessage:
 		m.flash, m.flashErr = "Only messages can be answered.", false
 	case !can:
-		m.flash, m.flashErr = m.label(it.Source)+" can't draft replies.", false
+		m.flash, m.flashErr = m.label(it.Source)+" can't draft replies. See its settings (s).", false
 	case it.Ref == "":
 		m.flash, m.flashErr = "This message has no thread to reply in. Press R to check again, then retry.", true
 	case busy:
@@ -988,7 +988,7 @@ func (m *Model) startReply() tea.Cmd {
 // sendDraft has the source draft the reply being typed, in the background.
 func (m *Model) sendDraft() tea.Cmd {
 	it, instr := *m.replying, m.reply.Value()
-	d, _ := m.sourceOf(it).(sources.Drafter) // startReply checked it
+	d, _ := sources.DrafterOf(m.sourceOf(it)) // startReply checked it
 	m.replying = nil
 	m.reply.Blur()
 	m.drafting[it.ID] = time.Now()

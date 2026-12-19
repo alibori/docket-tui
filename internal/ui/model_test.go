@@ -683,6 +683,69 @@ func TestNoSources(t *testing.T) {
 	}
 }
 
+// A form with more fields than rows keeps the focused one, its help and the
+// title on screen.
+func TestSettingsFormScrolls(t *testing.T) {
+	m, _ := settingsModel(t)
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	mm := m.(Model)
+	mm.mode, mm.settings = modeSettings, newSettings()
+	mm.settings.edit(config.Source{Name: "x", Type: "command", Values: sources.Settings{}}, true)
+	for i, f := range mm.settings.fields {
+		mm.settings.setFocus(i)
+		s := ansi.Strip(mm.View().Content)
+		help := strings.Join(strings.Fields(f.Help)[:3], " ")
+		if !strings.Contains(s, "New Command source") || !strings.Contains(s, " "+f.Label) || !strings.Contains(s, help) || !strings.Contains(s, "╰") {
+			t.Errorf("focus on %s:\n%s", f.Label, s)
+		}
+	}
+}
+
+// A command source offers only the actions its settings have a program for.
+func TestCommandSourceActions(t *testing.T) {
+	st, _ := store.Open(":memory:")
+	defer st.Close()
+	script := filepath.Join(t.TempDir(), "msgs")
+	if err := os.WriteFile(script, []byte(`#!/bin/sh
+case "$1" in
+list) echo '[{"id":"m1","title":"Lunch?","kind":"message","status":"needs reply"}]' ;;
+details) echo '{"comments":[{"author":"Ana","text":"Lunch on Friday?"}]}' ;;
+esac
+`), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Config{Sources: []config.Source{{Name: "chat", Type: "command", Values: sources.Settings{
+		"command": script + " list", "details_command": script + " details", "mark_read_command": script + " read"}}}}
+	srcs, err := cfg.Instances(sources.Env{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := refresh.Run(context.Background(), st, srcs[0]); r.Err != nil {
+		t.Fatal(r.Err)
+	}
+	var m tea.Model = New(Options{Store: st, Config: cfg, Sources: func(config.Config) ([]sources.Instance, error) { return srcs, nil }})
+	var cmd tea.Cmd
+	do := func(msg tea.Msg) { m, cmd = m.Update(msg) }
+	screen := func() string { return ansi.Strip(m.View().Content) }
+	do(tea.WindowSizeMsg{Width: 100, Height: 30})
+	do(m.(Model).load())
+	do(tea.KeyPressMsg{Text: "4", Code: '4'})
+	do(tea.KeyPressMsg{Text: "D", Code: 'D'})
+	if !strings.Contains(screen(), "can't draft replies") {
+		t.Errorf("D without a draft command:\n%s", screen())
+	}
+	do(tea.KeyPressMsg{Code: tea.KeyEnter})
+	do(cmd())
+	if !strings.Contains(screen(), "Lunch on Friday?") {
+		t.Errorf("details:\n%s", screen())
+	}
+	do(tea.KeyPressMsg{Text: "I", Code: 'I'})
+	do(cmd())
+	if items, _ := st.Items(); len(items) != 0 {
+		t.Errorf("marked read, but still listed: %+v", items)
+	}
+}
+
 func TestLogo(t *testing.T) {
 	st, _ := store.Open(":memory:")
 	defer st.Close()

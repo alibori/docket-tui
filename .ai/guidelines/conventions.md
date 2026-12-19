@@ -7,8 +7,8 @@
   reason the user agrees with; it must be pure Go (static binary).
 - No interface with one implementation, no config for a fixed value, no
   scaffolding "for later". Optional capabilities are small interfaces a
-  source may implement (`Detailer`, `Drafter`, `MailActor`), checked with a
-  type assertion.
+  source may implement (`Detailer`, `Drafter`, `MailActor`), checked with
+  `sources.DetailerOf` and the like.
 - Reuse before writing: `model.Clean`, `sources.SplitCommand`,
   `Settings.Str/List/Int`, `fit`, `spread`, `listLine`, `m.job`.
 - Comments say **why**, in plain sentences; every exported name and every

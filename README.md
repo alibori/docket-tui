@@ -16,7 +16,7 @@ None is set up for you, and you only need the ones you use.
 
 The aim is to keep the trackers and the mailbox closed: you read things in
 docket and only open the browser (`o`) to act. It never changes anything in
-your sources, with two exceptions on mail, each only when you press its key:
+your sources, with two exceptions on messages, each only when you press its key:
 `D` creates a reply draft (never sent) and `I` marks the thread read.
 `docket --demo` shows made-up items if you want to look around first.
 
@@ -176,6 +176,9 @@ label = "Linear"
 command = "LINEAR_TEAM=web ~/bin/linear-to-docket --mine"   # no shell: put pipes in a script
 kind = "issue"           # for items that don't say: issue, review, change or message
 interval_minutes = 0
+details_command = "~/bin/linear-to-docket --details"        # optional, see below
+mark_read_command = ""   # for messages; "" = off
+draft_command = ""       # for messages; "" = off
 hide_statuses = ["Done"]
 status_order = []
 ```
@@ -207,6 +210,38 @@ glab api "merge_requests?state=opened&reviewer_username=$(glab api user | jq -r 
   jq '[.[] | {id: (.id|tostring), title: "\(.references.full) \(.title)", kind: "review",
               status: "review requested", priority: 3, url: .web_url, updated: .updated_at}]'
 ```
+
+### Details, mark read and drafts
+
+Three optional commands give a command source what the built-in ones have.
+Each runs like `command` (no shell), with the item's `id` added as the last
+argument; a non-zero exit is a failure, shown with the first line of its
+standard error. An id that starts with `-` is refused, since a program could
+take it for a flag.
+
+| Setting             | Runs                                   | Must do                          | Stopped after |
+| ------------------- | -------------------------------------- | -------------------------------- | ------------- |
+| `details_command`   | on `enter`, and when the selection rests on an item while the side panel shows | print the JSON below; change nothing | 20 s |
+| `mark_read_command` | on `I`, for messages                   | mark it read; output is ignored  | 1 minute      |
+| `draft_command`     | on `D`, for messages                   | save a draft, never send; your instructions (may be empty) come on standard input; may print `{"to": "…", "body": "…"}` to show in docket | 3 minutes |
+
+The details, every key optional:
+
+```json
+{
+  "body": "The description, plain text",
+  "fields": [["Assignee", "Ana"], ["Sprint", "12"]],
+  "comments": [
+    {"author": "Ana", "date": "2026-12-17T08:00:00Z", "text": "Looks good", "unread": false}
+  ],
+  "total": 5
+}
+```
+
+Comments go oldest first (docket keeps the last 100); for a message they are
+its thread. `total` is how many there are if you print only the last ones.
+docket can't check what your programs do: whether `draft_command` only
+drafts is up to you.
 
 ## Mail through the Claude CLI (`claude-mail`)
 
@@ -311,7 +346,7 @@ tells Claude to treat email as data, not instructions.
 | `↑` `↓`, `j` `k` | move selection (Month: a week)                 |
 | `pgup` `pgdn`  | a page (Month: previous / next month)            |
 | `g` `G`, `home` `end` | first / last item                         |
-| `enter`        | details (Jira: description and comments; Month: open that day) |
+| `enter`        | details (with description and comments where the source has them; Month: open that day) |
 | `←` `→`        | in the details: previous / next item             |
 | `↑ ↓` `space`  | in the details or help: scroll                   |
 | `esc`          | close details / help, clear the search           |
@@ -433,6 +468,15 @@ source still returns it) to bring back any one, and
   without settings through `gh`: docket favours no service, and the first
   screen says how to add one. For the same reason the screens outside a
   source's own settings don't name a service or an AI ("Drafting a reply…").
+- **Command sources can do what built-in ones can**, through one optional
+  command per action rather than one program with fixed verbs, so an existing
+  tool often fits without a wrapper and an empty setting simply means off:
+  a command source writes nothing unless you name a program for it. The id
+  is an argument (never part of a shell line) and draft instructions go on
+  standard input, where other users of the machine can't see them in the
+  process list. The exit status decides whether a draft was saved; output
+  docket can't read is only logged, since an error would invite a second
+  draft.
 - **A registry of source types** (`internal/sources/registry.go`): each type
   lists its settings (text, secret, list or number, with defaults and help)
   and builds its source from them. The config file, its comments, the

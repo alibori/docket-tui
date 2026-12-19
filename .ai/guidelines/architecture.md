@@ -50,8 +50,12 @@ config.toml + OS keyring ──► config.Instances ──► []sources.Instance
 - **One screen owns keys at a time**: `uiMode`. The reply prompt
   (`replying`) is the only overlay outside it.
 - **Logs go to the file** (`slog`), never stdout: it would corrupt the TUI.
-- **docket never writes to sources**, except mail `D` (one draft) and `I`
-  (remove UNREAD from one thread), each only on its key.
+- **docket never writes to sources**, except messages' `D` (one draft) and
+  `I` (mark one read), each only on its key. Command sources do so only
+  through `draft_command` and `mark_read_command`, empty by default.
+- **Ask for capabilities with `sources.DetailerOf`/`DrafterOf`/
+  `MailActorOf`**, not a type assertion: a command source has the methods
+  but maybe not the programs.
 - **Config problems don't stop docket**: a bad source is left out and named
   in the footer. Only invalid TOML stops startup.
 - **Single SQLite connection** (`SetMaxOpenConns(1)`), WAL, busy timeout.
