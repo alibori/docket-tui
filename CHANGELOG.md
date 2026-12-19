@@ -27,6 +27,7 @@ before 1.0, a minor version may change behaviour.
 - Command source items can have a `ref`: what the commands get instead of
   their `id`.
 - `examples/` has command source adapters for GitLab and Linear.
+- The status bar shows docket's version.
 - The settings form scrolls when it has more fields than the window has rows.
 
 ### Changed

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"time"
 
@@ -64,7 +65,7 @@ func run() error {
 			return err // unparsable file: don't let the settings form overwrite it
 		}
 	}
-	opts := ui.Options{Config: cfg, ConfigPath: cfgPath, Sources: buildSources(*demo)}
+	opts := ui.Options{Config: cfg, ConfigPath: cfgPath, Version: shortVersion(version()), Sources: buildSources(*demo)}
 	if opts.Theme, err = config.LoadTheme(config.Dir(), cfg.Theme); err != nil {
 		slog.Warn("theme", "err", err)
 		opts.Notice, opts.NoticeErr = err.Error()+". Using the built-in theme.", true
@@ -150,6 +151,16 @@ func version() string {
 		}
 	}
 	return "devel"
+}
+
+// shortVersion is v for the status bar: a release as it is, and the long
+// version of a build between releases (v0.4.1-0.<date>-<commit>) as its commit.
+func shortVersion(v string) string {
+	if strings.Count(v, "-") < 2 {
+		return v
+	}
+	commit := v[strings.LastIndex(v, "-")+1:]
+	return "dev " + commit[:min(7, len(commit))]
 }
 
 // buildSources returns a function building the configured sources; the

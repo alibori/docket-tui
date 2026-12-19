@@ -357,7 +357,8 @@ func elapsed(start, now time.Time) string {
 
 // statusBar: the position, then only what needs a look: one "synced" age
 // for the sources r refreshes, on-demand sources by name, and anything
-// running or failed. Each source's full state is in ?.
+// running or failed. Each source's full state is in ?. docket's version is at
+// the end, left out when there is no room: the rest matters more.
 func (m Model) statusBar() string {
 	var pos string
 	switch n := len(m.selectable()); {
@@ -409,6 +410,9 @@ func (m Model) statusBar() string {
 	}
 	if failed {
 		line += "  " + m.hint("?", "see why")
+	}
+	if v := m.opts.Version; v != "" && lipgloss.Width(line+v)+4 <= m.w {
+		return spread(line, m.st.muted.Render(v)+" ", m.w)
 	}
 	return ansi.Truncate(line, m.w, "…")
 }

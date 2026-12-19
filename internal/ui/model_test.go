@@ -1132,3 +1132,18 @@ func TestNoRefNoThread(t *testing.T) {
 		t.Error("did not load a thread with a ref")
 	}
 }
+
+// The version ends the status bar, and gives way when there is no room.
+func TestStatusBarVersion(t *testing.T) {
+	st, _ := store.Open(":memory:")
+	defer st.Close()
+	var m tea.Model = New(Options{Store: st, Version: "v0.5.0",
+		Sources: func(config.Config) ([]sources.Instance, error) { return sources.DemoInstances(), nil }})
+	for w, shown := range map[int]bool{60: true, 18: false} {
+		m, _ = m.Update(tea.WindowSizeMsg{Width: w, Height: 20})
+		bar := ansi.Strip(m.(Model).statusBar())
+		if strings.HasSuffix(bar, " v0.5.0 ") != shown || ansi.StringWidth(bar) > w {
+			t.Errorf("width %d: %q", w, bar)
+		}
+	}
+}

@@ -443,7 +443,8 @@ source still returns it) to bring back any one, and
   source's state, and scrolls when it doesn't fit. The status bar has the
   position (`3 of 14`), one "synced" age for the sources `r` refreshes,
   on-demand sources by name, and only otherwise what is running (with
-  seconds, since an AI can take minutes) or failed. Below 100 columns
+  seconds, since an AI can take minutes) or failed; docket's version is at
+  its right end when there is room. Below 100 columns
   the Inbox leaves out the summary column (the panel or `enter` show it)
   so subjects stay readable. Wording avoids internal names: "needs your
   reply", not `needs_reply`; Jira priorities as High/Low; empty fields are
