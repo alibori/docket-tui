@@ -3,7 +3,7 @@
 All notable changes. Versions follow [Semantic Versioning](https://semver.org);
 before 1.0, a minor version may change behaviour.
 
-## Unreleased
+## 0.5.0
 
 ### Moved out
 - **The `claude-mail` source type is now a separate program,
