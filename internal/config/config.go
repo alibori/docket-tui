@@ -123,20 +123,14 @@ func (s Source) Instance(typed map[string]string) (sources.Instance, error) {
 
 // ---- secrets ----
 
-const keyringService = "docket"
-
-// Secret is source name's secret field f: $DOCKET_<NAME>_<KEY>, else f.Env,
-// else the OS keyring, else "". The error is only for an unreachable keyring.
+// Secret is source name's secret field f: from the environment (see
+// SecretFromEnv), else the OS keyring, else "". The error is only for an
+// unreachable keyring.
 func Secret(name string, f sources.Field) (string, error) {
-	if v := os.Getenv(secretEnv(name, f.Key)); v != "" {
-		return v, nil
+	if env := SecretFromEnv(name, f); env != "" {
+		return os.Getenv(env), nil
 	}
-	if f.Env != "" {
-		if v := os.Getenv(f.Env); v != "" {
-			return v, nil
-		}
-	}
-	v, err := keyring.Get(keyringService, name+"."+f.Key)
+	v, err := keyring.Get(keyringService(), name+"."+f.Key)
 	if errors.Is(err, keyring.ErrNotFound) {
 		return "", nil
 	}
@@ -144,9 +138,16 @@ func Secret(name string, f sources.Field) (string, error) {
 }
 
 // SecretFromEnv names the variable that overrides source name's secret f,
-// if one is set.
+// if one is set: $DOCKET_<NAME>_<KEY>, else f.Env. A named profile reads only
+// its own $DOCKET_<PROFILE>__<NAME>_<KEY>, so that a token set for one
+// profile is never used in another.
 func SecretFromEnv(name string, f sources.Field) string {
-	for _, v := range []string{secretEnv(name, f.Key), f.Env} {
+	vars := []string{secretEnv(name, f.Key), f.Env}
+	if profile != "" {
+		// Two underscores: DOCKET_WORK_JIRA_… is the default profile's work-jira.
+		vars = []string{secretEnv(profile+"__"+name, f.Key)}
+	}
+	for _, v := range vars {
 		if v != "" && os.Getenv(v) != "" {
 			return v
 		}
@@ -160,7 +161,7 @@ func secretEnv(name, key string) string {
 
 // SetSecret stores source name's secret key in the OS keyring.
 func SetSecret(name, key, value string) error {
-	return keyring.Set(keyringService, name+"."+key, value)
+	return keyring.Set(keyringService(), name+"."+key, value)
 }
 
 // DeleteSecrets removes source s's secrets from the keyring (best effort).
@@ -168,7 +169,7 @@ func DeleteSecrets(s Source) {
 	t, _ := sources.TypeNamed(s.Type)
 	for _, f := range t.Fields {
 		if f.Kind == sources.Secret {
-			if err := keyring.Delete(keyringService, s.Name+"."+f.Key); err != nil && !errors.Is(err, keyring.ErrNotFound) {
+			if err := keyring.Delete(keyringService(), s.Name+"."+f.Key); err != nil && !errors.Is(err, keyring.ErrNotFound) {
 				slog.Warn("keyring delete", "source", s.Name, "key", f.Key, "err", err)
 			}
 		}
@@ -241,13 +242,15 @@ func Save(path string, cfg Config) error {
 	}
 	b.WriteString(`#
 # Tokens are never written here: they are kept in your OS keyring (set them
-# with "s"), or come from $DOCKET_<NAME>_<KEY>, e.g. DOCKET_WORK_JIRA_API_TOKEN.
+# with "s"), or come from $DOCKET_<NAME>_<KEY>, e.g. DOCKET_WORK_JIRA_API_TOKEN
+# (in a profile: $DOCKET_<PROFILE>__<NAME>_<KEY>, with two underscores).
 #
 # theme: "" for the built-in colours, or the name of a file in the themes
-# folder next to this one, e.g. "mine" for themes/mine.toml. A theme lists
-# only the colours it changes, as "#rrggbb"; the rest stay built-in. Keys:
-# text, soft, muted, line, selected, accent, error, and sources (a list,
-# given to the sources in order). See the README for the built-in values.
+# folder of docket's config folder, which all profiles share, e.g. "mine"
+# for ~/.config/docket/themes/mine.toml. A theme lists only the colours it
+# changes, as "#rrggbb"; the rest stay built-in. Keys: text, soft, muted,
+# line, selected, accent, error, and sources (a list, given to the sources
+# in order). See the README for the built-in values.
 `)
 	fmt.Fprintf(&b, "theme = %s\n", quote(cfg.Theme))
 	for _, s := range cfg.Sources {

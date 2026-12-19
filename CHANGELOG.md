@@ -18,6 +18,9 @@ before 1.0, a minor version may change behaviour.
      [add-on's README](cmd/docket-claude-mail/README.md#set-up).
 
 ### Added
+- **Profiles**: `docket --profile work` opens a separate docket with its own
+  sources, tokens, cache and hidden items; add `--create` the first time.
+  Without the flag nothing changes.
 - `imap` sources: unread mail from any IMAP server, without AI, with
   an app password or OAuth (`token_command`).
 - Command sources can show an item in full, mark a message read and draft a

@@ -51,6 +51,8 @@ Command-line flags:
 | `--print`           | refresh the sources (not on-demand ones), print the items, exit (no TUI) |
 | `--print --all`     | the same, plus on-demand sources (slow or costly ones, like mail)    |
 | `--reset-dismissed` | show every item you hid with `x` again                    |
+| `--profile <name>`  | open a separate docket, see [Profiles](#profiles)         |
+| `--profile <name> --create` | make that profile and open it                     |
 | `--version`         | print the version                                         |
 
 ## Files
@@ -60,6 +62,37 @@ Command-line flags:
 | Config | `$XDG_CONFIG_HOME/docket/config.toml` (default `~/.config`)   |
 | Cache  | `$XDG_CACHE_HOME/docket/docket.db` (default `~/.cache`)       |
 | Log    | `$XDG_STATE_HOME/docket/docket.log` (default `~/.local/state`); past 10 MB it moves to `docket.log.old` |
+
+## Profiles
+
+A profile is a separate docket, for example one for work and one for
+personal things: its own sources, tokens, cache, hidden items and filters.
+
+```sh
+docket --profile work --create   # once, to make it
+docket --profile work            # from then on
+docket                           # the default profile
+```
+
+The other flags work on the profile you name, e.g.
+`docket --profile work --print`. The status bar shows which profile is open.
+To switch, quit and start docket with the other one, or keep both open in two
+terminals; a shell alias saves typing (`alias dw='docket --profile work'`).
+
+A profile keeps its config in `profiles/<name>/config.toml` and its cache in
+`profiles/<name>/docket.db`, under the folders listed in [Files](#files).
+Themes and the log are shared.
+
+Token variables aren't: a profile reads only
+`$DOCKET_<PROFILE>__<NAME>_<KEY>` (two underscores after the profile), e.g.
+`DOCKET_WORK__JIRA_API_TOKEN` for the source `jira` in `work`, and ignores
+`$DOCKET_<NAME>_<KEY>` and `$JIRA_API_TOKEN`, which are the default
+profile's. A GitHub source without a token of its own still uses your `gh`
+login or `$GITHUB_TOKEN` in any profile: give it a token to keep accounts
+apart.
+
+To remove a profile, first delete its sources with `s`, which removes their
+tokens from the keyring, then delete its two `profiles/<name>` folders.
 
 ## Sources
 
@@ -84,8 +117,8 @@ left out and named in the footer.
 ### Themes
 
 docket ships one theme, which follows your terminal's light or dark
-background. To make your own, add `themes/<name>.toml` next to
-`config.toml`, set `theme = "<name>"` in `config.toml` and restart docket
+background. To make your own, add `themes/<name>.toml` to
+`~/.config/docket`, set `theme = "<name>"` in `config.toml` and restart docket
 (the theme is read at startup: no rebuild or `make install` needed). A theme
 lists only the colours it changes (`"#rrggbb"`, used in light and dark);
 everything else keeps the built-in value. The built-in theme, as light /
@@ -464,6 +497,14 @@ source still returns it) to bring back any one, and
 - **Secrets in the OS keyring** (`zalando/go-keyring`, pure Go, so the binary
   stays static), one entry per source and field. An empty secret field in the
   form keeps the stored one; deleting a source deletes its secrets.
+- **A profile is a whole separate docket**, not a tag on sources: nothing from
+  work can show up, be counted or sync in a personal one. It is chosen at
+  startup, so no running sync has to be moved to another cache. The default
+  profile keeps the original paths and keyring entries, so nothing had to be
+  migrated. Each profile has its own keyring service (`docket/<name>`), since
+  two profiles may well both have a source called `jira`; for the same reason
+  it reads only token variables that name it. An unknown name is
+  an error without `--create`, so a typo doesn't open an empty docket.
 - **No source is set up on a first run**, not even GitHub, which could work
   without settings through `gh`: docket favours no service, and the first
   screen says how to add one. For the same reason the screens outside a

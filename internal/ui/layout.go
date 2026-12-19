@@ -405,6 +405,9 @@ func (m Model) statusBar() string {
 		parts = append(parts, m.st.soft.Render(fmt.Sprintf("drafting %d %s… %s", n, map[bool]string{true: "reply", false: "replies"}[n == 1], elapsed(first, m.now))))
 	}
 	line := " " + m.st.text.Render(pos)
+	if p := m.opts.Profile; p != "" {
+		line = " " + m.st.soft.Render("profile "+p) + m.st.muted.Render(" · ") + m.st.text.Render(pos)
+	}
 	if len(parts) > 0 {
 		line += "   " + strings.Join(parts, m.st.muted.Render(" · "))
 	}

@@ -35,11 +35,17 @@ func run() error {
 	printOnly := flag.Bool("print", false, "refresh the sources, print the items and exit (no TUI)")
 	withAll := flag.Bool("all", false, "with --print: also run on-demand sources (slow or costly ones, like mail)")
 	resetDismissed := flag.Bool("reset-dismissed", false, "show every item hidden with x again, then exit")
+	profile := flag.String("profile", "", "open a separate docket `name`, e.g. work: its own sources, tokens and cache")
+	create := flag.Bool("create", false, "with --profile: make that profile")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
 	if *showVersion {
 		fmt.Println("docket", version())
 		return nil
+	}
+
+	if err := config.UseProfile(*profile, *create); err != nil {
+		return err
 	}
 
 	// Logs go to a file: anything on stdout would corrupt the TUI.
@@ -57,15 +63,18 @@ func run() error {
 	}
 	defer logFile.Close()
 	slog.SetDefault(slog.New(slog.NewTextHandler(logFile, nil)))
+	if p := config.Profile(); p != "" {
+		slog.SetDefault(slog.With("profile", p)) // the profiles share the log
+	}
 
-	cfgPath := filepath.Join(config.Dir(), "config.toml")
+	cfgPath := filepath.Join(config.ProfileDir(config.Dir()), "config.toml")
 	cfg, created := config.Config{}, false
 	if _, err := os.Stat(cfgPath); !*demo || err == nil { // --demo writes no config of its own
 		if cfg, created, err = config.Load(cfgPath); err != nil {
 			return err // unparsable file: don't let the settings form overwrite it
 		}
 	}
-	opts := ui.Options{Config: cfg, ConfigPath: cfgPath, Version: shortVersion(version()), Sources: buildSources(*demo)}
+	opts := ui.Options{Config: cfg, ConfigPath: cfgPath, Profile: config.Profile(), Version: shortVersion(version()), Sources: buildSources(*demo)}
 	if opts.Theme, err = config.LoadTheme(config.Dir(), cfg.Theme); err != nil {
 		slog.Warn("theme", "err", err)
 		opts.Notice, opts.NoticeErr = err.Error()+". Using the built-in theme.", true
@@ -80,10 +89,11 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		if err := os.MkdirAll(filepath.Join(cacheDir, "docket"), 0o700); err != nil {
+		cacheDir = config.ProfileDir(filepath.Join(cacheDir, "docket"))
+		if err := os.MkdirAll(cacheDir, 0o700); err != nil {
 			return err
 		}
-		dbPath = filepath.Join(cacheDir, "docket", "docket.db")
+		dbPath = filepath.Join(cacheDir, "docket.db")
 	}
 	st, err := store.Open(dbPath)
 	if err != nil {

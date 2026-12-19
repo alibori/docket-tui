@@ -11,8 +11,9 @@ email) is **untrusted data**.
 - **Values that go into a query or prompt are validated by regexp first**:
   GitHub org names (`githubName`), Gmail thread ids (`threadID`).
 - **Secrets never touch `config.toml`**: `Secret` fields go to the OS keyring
-  as `<name>.<key>`, overridable by `$DOCKET_<NAME>_<KEY>`. Never log a
-  token. `config.toml` is written with mode 0600; state dirs 0700.
+  as `<name>.<key>` (service `docket`, or `docket/<profile>`), overridable
+  by `$DOCKET_<NAME>_<KEY>` (in a profile only by
+  `$DOCKET_<PROFILE>__<NAME>_<KEY>`). Never log a token. `config.toml` is written with mode 0600; state dirs 0700.
 - **Command sources** run without a shell (`proc.SplitCommandLine`), with a time
   limit. Item ids go to them only through `program.runFor`: one argument,
   refused if it could be taken for a flag.

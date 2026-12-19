@@ -61,6 +61,7 @@ type Options struct {
 	// with problems are left out and named in the error.
 	Sources func(config.Config) ([]sources.Instance, error)
 	Theme   config.Theme
+	Profile string // shown at the start of the status bar; "" = the default one
 	Version string // docket's own, shown at the end of the status bar
 	Notice  string // shown in the footer until the first key press
 	// Ctx is cancelled when docket quits: running syncs (and the

@@ -31,7 +31,7 @@ config.toml + OS keyring ──► config.Instances ──► []sources.Instance
 | `internal/sources`  | `Source`, `Detailer`, `Drafter`, `MailActor`; the type registry; Jira, GitHub, IMAP, command, demo |
 | `internal/refresh`  | `Run`: fetch one source and store its snapshot                       |
 | `internal/store`    | SQLite cache: items, `dismissed`, `sync`, `prefs`                     |
-| `internal/config`   | `config.toml` load/save, secrets in keyring, themes, XDG dirs         |
+| `internal/config`   | `config.toml` load/save, secrets in keyring, themes, XDG dirs, profiles |
 | `internal/ui`       | Bubble Tea v2 model: `model.go` (state, Update, keys), `layout.go` (header, help, footer, status bar), `tabs.go`, `day/week/month.go`, `detail.go`, `filters.go`, `settings.go`, `styles.go` |
 
 ## Invariants: do not break
@@ -55,6 +55,10 @@ config.toml + OS keyring ──► config.Instances ──► []sources.Instance
   the app context cancelled on quit) and return a `…Msg`.
 - **One screen owns keys at a time**: `uiMode`. The reply prompt
   (`replying`) is the only overlay outside it.
+- **A profile is a whole separate docket**, chosen once at startup
+  (`config.UseProfile`): config and cache paths go through
+  `config.ProfileDir`, secrets through the profile's own keyring service.
+  The default profile keeps the paths without `profiles/`.
 - **Logs go to the file** (`slog`), never stdout: it would corrupt the TUI.
 - **docket never writes to sources**, except messages' `D` (one draft) and
   `I` (mark one read), each only on its key. Command sources do so only

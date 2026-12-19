@@ -1147,3 +1147,17 @@ func TestStatusBarVersion(t *testing.T) {
 		}
 	}
 }
+
+// A profile other than the default one is named in the status bar.
+func TestStatusBarProfile(t *testing.T) {
+	st, _ := store.Open(":memory:")
+	defer st.Close()
+	for profile, want := range map[string]string{"work": " profile work · no items", "": " no items"} {
+		var m tea.Model = New(Options{Store: st, Profile: profile,
+			Sources: func(config.Config) ([]sources.Instance, error) { return nil, nil }})
+		m, _ = m.Update(tea.WindowSizeMsg{Width: 60, Height: 20})
+		if bar := ansi.Strip(m.(Model).statusBar()); !strings.HasPrefix(bar, want) {
+			t.Errorf("profile %q: %q", profile, bar)
+		}
+	}
+}
