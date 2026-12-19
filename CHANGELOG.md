@@ -8,6 +8,7 @@ before 1.0, a minor version may change behaviour.
 ### Added
 - Command sources can show an item in full, mark a message read and draft a
   reply, with `details_command`, `mark_read_command` and `draft_command`.
+- `examples/` has command source adapters for GitLab and Linear.
 - The settings form scrolls when it has more fields than the window has rows.
 
 ### Changed

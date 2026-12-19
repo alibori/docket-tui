@@ -1,0 +1,89 @@
+#!/bin/sh
+# GitLab for docket: merge requests, issues and to-dos, through the glab CLI
+# (log in once with `glab auth login`) and jq. Copy it somewhere and add what
+# you want to config.toml, or press s in docket:
+#
+#   [sources.gitlab]
+#   type = "command"
+#   label = "GitLab"
+#   command = "~/bin/gitlab code"
+#   details_command = "~/bin/gitlab details"
+#
+#   [sources.gitlab-issues]
+#   type = "command"
+#   label = "GitLab"
+#   command = "~/bin/gitlab issues"
+#   details_command = "~/bin/gitlab details"
+#
+#   [sources.gitlab-todos]
+#   type = "command"
+#   label = "To-dos"
+#   kind = "message"
+#   command = "~/bin/gitlab todos"
+#   mark_read_command = "~/bin/gitlab done"      # I marks the to-do as done
+#
+# For your own GitLab server start each command with its name:
+# "GITLAB_HOST=gitlab.example.com ~/bin/gitlab code".
+#
+# Each list stops at 100 entries, GitLab's largest page.
+set -eu
+cd / # glab would otherwise pick the host of the repository docket runs in
+
+# Answers go through variables, not pipes: a pipe would hide a failing glab.
+case "${1:-}" in
+code)
+	me=$(glab api user)
+	me=$(printf '%s' "$me" | jq -r .username)
+	reviews=$(glab api "merge_requests?state=opened&scope=all&reviewer_username=$me&per_page=100")
+	mine=$(glab api "merge_requests?state=opened&scope=created_by_me&per_page=100")
+	printf '%s\n%s\n' "$reviews" "$mine" | jq -s '
+		def item: {id: "projects/\(.project_id)/merge_requests/\(.iid)", title: "\(.references.full) \(.title)",
+			url: .web_url, updated: .updated_at};
+		# What keeps it from merging. "draft" and "CI ✗" are what the filters
+		# of the Code tab look for; priority 3 is "needs me".
+		def state:
+			if .draft then ["draft", 1] else
+			{mergeable: ["ready to merge", 2], not_approved: ["review pending", 1],
+			 requested_changes: ["changes requested", 3], discussions_not_resolved: ["open discussions", 3],
+			 ci_must_pass: ["CI ✗", 3], ci_still_running: ["CI …", 1],
+			 conflict: ["conflicts", 3], need_rebase: ["needs a rebase", 3]}[.detailed_merge_status // ""]
+			// ["open", 1] end;
+		(.[0] | map(item + {kind: "review", status: "review requested", priority: 3})) +
+		(.[1] | map(item + (state as [$status, $priority] | {kind: "change", stage: "doing", status: $status, priority: $priority})))'
+	;;
+issues)
+	out=$(glab api "issues?state=opened&scope=assigned_to_me&per_page=100")
+	printf '%s' "$out" | jq 'map({id: "projects/\(.project_id)/issues/\(.iid)", title: "\(.references.full) \(.title)",
+		kind: "issue", status: "Open", stage: "todo", due: .due_date, url: .web_url, updated: .updated_at})'
+	;;
+todos)
+	out=$(glab api "todos?state=pending&per_page=100")
+	printf '%s' "$out" | jq 'map((.target.title // .body) as $title | {id: (.id | tostring), title: $title, kind: "message",
+		status: (if .action_name == "directly_addressed" then "needs reply" else "" end),
+		url: .target_url, updated: .created_at,
+		detail: "From: \(.author.name)\nSubject: \($title)\n\n\(.action_name | gsub("_"; " ")): \(.body)"})'
+	;;
+details)
+	# The id goes into an API path: only the ones this script makes.
+	case "${2:-}" in *[!a-z0-9_/]*) id= ;; *) id=${2:-} ;; esac
+	printf '%s\n' "$id" | grep -Eqx 'projects/[0-9]+/(merge_requests|issues)/[0-9]+' || { echo "unknown id" >&2; exit 1; }
+	it=$(glab api "$id")
+	notes=$(glab api "$id/notes?sort=desc&order_by=created_at&per_page=100")
+	printf '%s\n%s\n' "$it" "$notes" | jq -s '.[1] as $notes | .[0] | {
+		body: (.description // ""),
+		fields: [["Author", .author.name], ["Assignee", ([.assignees[]?.name] | join(", "))],
+			["Reviewer", ([.reviewers[]?.name] | join(", "))], ["Pipeline", (.head_pipeline.status // "")],
+			["Labels", (.labels | join(", "))], ["Milestone", (.milestone.title // "")]],
+		comments: ($notes | map(select(.system | not)) | .[:20] | reverse |
+			map({author: .author.name, date: .created_at, text: .body})),
+		total: .user_notes_count}'
+	;;
+done)
+	case "${2:-}" in '' | *[!0-9]*) echo "unknown id" >&2; exit 1 ;; esac
+	glab api --method POST "todos/$2/mark_as_done" >/dev/null
+	;;
+*)
+	echo "usage: gitlab code|issues|todos, gitlab details ID, gitlab done ID" >&2
+	exit 2
+	;;
+esac

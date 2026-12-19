@@ -201,15 +201,13 @@ Each item:
 Invalid items are dropped and logged; a non-zero exit is shown with the
 first line of the program's standard error. The program runs with docket's
 environment (so it can read its own tokens) and is stopped after a minute.
-For example, a GitLab source with the `glab` CLI and `jq`:
 
-```sh
-#!/bin/sh
-# ~/bin/gitlab-reviews: merge requests waiting for my review
-glab api "merge_requests?state=opened&reviewer_username=$(glab api user | jq -r .username)&scope=all" |
-  jq '[.[] | {id: (.id|tostring), title: "\(.references.full) \(.title)", kind: "review",
-              status: "review requested", priority: 3, url: .web_url, updated: .updated_at}]'
-```
+Two adapters to copy, use or start from, with their settings at the top:
+
+- [`examples/gitlab`](examples/gitlab): merge requests, issues and to-dos,
+  through the `glab` CLI.
+- [`examples/linear`](examples/linear): the issues assigned to you, through
+  Linear's API.
 
 ### Details, mark read and drafts
 

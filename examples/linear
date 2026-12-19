@@ -1,0 +1,58 @@
+#!/bin/sh
+# Linear for docket: the open issues assigned to you, through its API, with
+# curl and jq. Copy it somewhere and add to config.toml, or press s in docket:
+#
+#   [sources.linear]
+#   type = "command"
+#   label = "Linear"
+#   command = "~/bin/linear issues"
+#   details_command = "~/bin/linear details"
+#
+# It reads a personal API key (made in Linear's settings; read access is
+# enough) from $LINEAR_API_KEY in the environment docket starts with. Don't
+# write the key in `command`: config.toml is not for secrets.
+#
+# It lists at most 250 issues, Linear's largest page.
+set -eu
+: "${LINEAR_API_KEY:?is not set: put your Linear API key in it}"
+
+# ask QUERY VARIABLES prints the answer. The key goes to curl on its standard
+# input, since arguments show in the process list.
+ask() {
+	body=$(jq -nc --arg query "$1" --argjson variables "$2" '{$query, $variables}')
+	out=$(printf 'header = "Authorization: %s"\n' "$LINEAR_API_KEY" |
+		curl -sS --max-time 50 -K - -H 'Content-Type: application/json' --data "$body" https://api.linear.app/graphql)
+	problem=$(printf '%s' "$out" | jq -r '.errors[0].message // empty')
+	[ -z "$problem" ] || { echo "Linear: $problem" >&2; exit 1; }
+	printf '%s' "$out"
+}
+
+case "${1:-}" in
+issues)
+	out=$(ask '{ viewer { assignedIssues(first: 250, filter: {state: {type: {nin: ["completed", "canceled", "duplicate"]}}}) {
+		nodes { id identifier title priority dueDate updatedAt url state { name type } } } } }' '{}')
+	# Linear counts priorities from 1 (urgent) to 4 (low), docket from 5 down.
+	printf '%s' "$out" | jq '.data.viewer.assignedIssues.nodes | map({id, title: "\(.identifier) \(.title)", kind: "issue",
+		status: .state.name, stage: (if .state.type == "started" then "doing" else "todo" end),
+		priority: (if .priority == 0 then 0 else 6 - .priority end), due: .dueDate, updated: .updatedAt, url})'
+	;;
+details)
+	vars=$(jq -nc --arg id "${2:?needs an issue id}" '{$id}')
+	out=$(ask 'query($id: String!) { issue(id: $id) { description
+		assignee { displayName } creator { displayName } team { name } project { name } cycle { name number }
+		labels { nodes { name } }
+		comments(first: 100) { nodes { body createdAt user { displayName } botActor { name } externalUser { name } } } } }' "$vars")
+	printf '%s' "$out" | jq '.data.issue | {
+		body: (.description // ""),
+		fields: [["Assignee", (.assignee.displayName // "")], ["Creator", (.creator.displayName // "")],
+			["Team", .team.name], ["Project", (.project.name // "")],
+			["Cycle", (if .cycle then .cycle.name // "Cycle \(.cycle.number)" else "" end)],
+			["Labels", ([.labels.nodes[].name] | join(", "))]],
+		comments: (.comments.nodes | sort_by(.createdAt) |
+			map({author: (.user.displayName // .externalUser.name // .botActor.name // "Unknown"), date: .createdAt, text: .body}))}'
+	;;
+*)
+	echo "usage: linear issues, linear details ID" >&2
+	exit 2
+	;;
+esac
