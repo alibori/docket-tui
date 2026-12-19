@@ -6,6 +6,8 @@ before 1.0, a minor version may change behaviour.
 ## Unreleased
 
 ### Added
+- `imap` sources: unread mail from any IMAP server, without AI, with
+  an app password or OAuth (`token_command`).
 - Command sources can show an item in full, mark a message read and draft a
   reply, with `details_command`, `mark_read_command` and `draft_command`.
 - Command sources can be `on_demand` (slow or costly programs, such as an

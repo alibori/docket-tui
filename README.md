@@ -11,7 +11,8 @@ A terminal planner that shows what to work on today, this week and this
 month: issues, code reviews and messages from the sources you configure.
 It is not tied to any service: a source is any program that prints JSON
 (Linear, GitLab, your own scripts, …) or one of the built-in types, which
-today are Jira, GitHub and mail (experimental, through the `claude` CLI).
+today are Jira, GitHub and mail (over IMAP, or read by AI through the
+`claude` CLI).
 None is set up for you, and you only need the ones you use.
 
 The aim is to keep the trackers and the mailbox closed: you read things in
@@ -68,6 +69,7 @@ accounts), and they share their tab, each row labelled with its source.
 | ------------- | ------------------------------------------------------ | ------ |
 | `jira`        | Jira Cloud issues matched by a JQL search              | Issues |
 | `github`      | pull requests waiting for your review, and your own    | Code   |
+| `imap`        | your unread mail, from any IMAP server                 | Inbox  |
 | `claude-mail` | your unread mail, read by the `claude` CLI             | Inbox  |
 | `command`     | whatever a program prints as JSON (see below)          | its `kind` |
 
@@ -126,6 +128,15 @@ orgs = []                          # empty = all
 api_url = ""                       # GitHub Enterprise Server API; empty = github.com
 
 [sources.mail]
+type = "imap"
+server = "imap.example.com"        # port 993; add :143 for STARTTLS
+username = "you@example.com"
+token_command = ""                 # OAuth instead of a password, see below
+mailbox = "INBOX"
+days = 7                           # unread mail of the last days; 0 = any age
+interval_minutes = 5
+
+[sources.ai-mail]
 type = "claude-mail"
 command = "claude"                 # name on $PATH or full path; may start with VAR=value
                                    # like an alias: "CLAUDE_CONFIG_DIR=$HOME/.claude-alt claude"
@@ -162,6 +173,40 @@ if it has none, the end of its active sprint (status then ends in
 `enter` on an issue loads its description, last 3 comments, type, assignee,
 reporter, labels and sprint (about 0.2 s; kept until the next `r`). Scroll
 the popup with `↑ ↓` or `space`.
+
+## Mail over IMAP (`imap`)
+
+Press `s`, choose Mail (`imap`) and fill in your provider's IMAP server,
+your address and an **app password** (most providers refuse your normal one
+here; look for "app passwords" in the account's security settings. Gmail
+only offers them with 2-step verification on). The password is kept in the
+OS keyring. Connections are always encrypted: TLS from the start, or
+STARTTLS on port 143.
+
+**Outlook.com and Microsoft 365** only accept OAuth, which docket can't do
+by itself. Leave the password empty and set `token_command` to a program that
+prints a current access token; docket runs it, without a shell, at every
+connection. Helpers made for mutt and similar mail clients do this, like
+[`oama`](https://github.com/pdobsan/oama) or mutt's `mutt_oauth2.py`; set one
+up and sign in with it first. The server is `outlook.office365.com`:
+
+```toml
+token_command = "oama access you@example.com"
+```
+
+It works for any server that takes `XOAUTH2`, Gmail included. Servers with a
+self-signed certificate don't work.
+
+It lists the unread mail of one mailbox (at most the newest 100), and checks
+at start, on `r` and every `interval_minutes`. The side panel, or `enter`,
+shows the mail as plain text (the first 1 MB of it) with the names of its
+attachments. Reading a mail in docket doesn't mark it read; `I` does, and is
+the only thing docket ever changes in the mailbox.
+
+No AI reads this mail, so docket can't tell which ones need you: they show
+in the Inbox, not the Agenda. Each mail is shown on its own rather than as a
+thread, it can't draft replies (`D`), and `o` has no link to open.
+For those there is `claude-mail`, below.
 
 ## Command sources
 
@@ -522,6 +567,15 @@ source still returns it) to bring back any one, and
   inside docket: what keeps a run safe (tool allowlists, hooks, sign-in
   checks) differs in each tool and changes with its releases, so docket only
   vouches for the one it locks down itself.
+- **IMAP through `emersion/go-imap` v2**, a beta, because v1 has had no
+  release since 2022; its test server also lets the tests run the real
+  protocol. One short connection per action, nothing kept open. An item's id
+  is the mailbox's UIDVALIDITY with the mail's UID: if the server renumbers
+  its mails, an old id is refused rather than marking another one read.
+- **OAuth for IMAP through a program** (`token_command`), not built in: a
+  public app has to be registered with each provider, and Google asks for a
+  verification that can include a yearly security assessment. Existing
+  helpers already handle signing in and renewing tokens.
 - **A registry of source types** (`internal/sources/registry.go`): each type
   lists its settings (text, secret, list, number or yes/no, with defaults and help)
   and builds its source from them. The config file, its comments, the

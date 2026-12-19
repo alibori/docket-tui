@@ -25,7 +25,7 @@ config.toml + OS keyring ──► config.Instances ──► []sources.Instance
 | ------------------- | -------------------------------------------------------------------- |
 | `cmd/docket`        | flags, log file, config/theme load, store open, `--print`, `--guard`, quit wait |
 | `internal/model`    | `Item`, kinds, stages, `Clean`/`CleanItem`, date helpers             |
-| `internal/sources`  | `Source`, `Detailer`, `Drafter`, `MailActor`; the type registry; Jira, GitHub, Claude mail, command, demo |
+| `internal/sources`  | `Source`, `Detailer`, `Drafter`, `MailActor`; the type registry; Jira, GitHub, IMAP, Claude mail, command, demo |
 | `internal/refresh`  | `Run`: fetch one source and store its snapshot                       |
 | `internal/store`    | SQLite cache: items, `dismissed`, `sync`, `prefs`                     |
 | `internal/config`   | `config.toml` load/save, secrets in keyring, themes, XDG dirs         |

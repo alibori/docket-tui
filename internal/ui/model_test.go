@@ -443,6 +443,7 @@ func TestMailIntervalSetting(t *testing.T) {
 	key("a")
 	press(tea.KeyDown, 0)
 	press(tea.KeyDown, 0)
+	press(tea.KeyDown, 0)
 	press(tea.KeyEnter, 0)  // claude-mail
 	press('u', tea.ModCtrl) // the name field: "claude-mail" becomes "mail"
 	m, _ = m.Update(tea.PasteMsg{Content: "mail"})
@@ -731,8 +732,8 @@ esac
 	do(m.(Model).load())
 	do(tea.KeyPressMsg{Text: "4", Code: '4'})
 	do(tea.KeyPressMsg{Text: "D", Code: 'D'})
-	if !strings.Contains(screen(), "can't draft replies") {
-		t.Errorf("D without a draft command:\n%s", screen())
+	if s := screen(); !strings.Contains(s, "can't draft replies") {
+		t.Errorf("D without a draft command:\n%s", s)
 	}
 	do(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if s := screen(); !strings.Contains(s, "mark read") || strings.Contains(s, "draft reply") {

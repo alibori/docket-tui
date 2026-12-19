@@ -1,5 +1,6 @@
 // Package sources fetches items from the source types docket knows: Jira,
-// GitHub, mail through the claude CLI, and any program printing JSON.
+// GitHub, mail over IMAP or through the claude CLI, and any program printing
+// JSON.
 package sources
 
 import (

@@ -941,7 +941,7 @@ func (m *Model) markRead() tea.Cmd {
 		m.flash, m.flashErr = "Only messages can be marked as read.", false
 		return nil
 	case !can:
-		m.flash, m.flashErr = m.label(it.Source)+" can't mark messages read. See its settings (s).", false
+		m.flash, m.flashErr = m.label(it.Source)+" can't mark messages read.", false
 		return nil
 	case it.Ref == "":
 		m.flash, m.flashErr = "This message has no thread to mark. Press R to check again, then retry.", true
@@ -972,7 +972,7 @@ func (m *Model) startReply() tea.Cmd {
 	case it.Kind != model.KindMessage:
 		m.flash, m.flashErr = "Only messages can be answered.", false
 	case !can:
-		m.flash, m.flashErr = m.label(it.Source)+" can't draft replies. See its settings (s).", false
+		m.flash, m.flashErr = m.label(it.Source)+" can't draft replies.", false
 	case it.Ref == "":
 		m.flash, m.flashErr = "This message has no thread to reply in. Press R to check again, then retry.", true
 	case busy:

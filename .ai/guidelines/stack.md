@@ -16,7 +16,8 @@ dependency only when asked or needed for the change.
 | Secrets         | `github.com/zalando/go-keyring`               | OS keyring (Secret Service, Keychain). |
 | GitHub          | `github.com/google/go-github/v93`             | REST client; `golang.org/x/sync/errgroup` limits concurrent PR lookups. |
 | Jira            | stdlib `net/http` + `encoding/json`           | Jira Cloud REST v3 (`/rest/api/3/search/jql`), no client library. |
-| Mail            | the user's `claude` CLI, headless              | Run as a subprocess with stream-json output; never the Anthropic API. |
+| Mail (IMAP)     | `github.com/emersion/go-imap/v2` (beta), `go-message` | `imapclient` for the protocol, `go-message` for MIME and charsets; tests use its `imapmemserver`. |
+| Mail (AI)       | the user's `claude` CLI, headless              | Run as a subprocess with stream-json output; never the Anthropic API. |
 | Logging         | stdlib `log/slog`, text handler to a file     | `$XDG_STATE_HOME/docket/docket.log`. |
 | Tests           | stdlib `testing`, `net/http/httptest`         | No assertion or mock libraries. Run with `-race`. |
 | Lint            | golangci-lint v2 (`.golangci.yml`)            | Default linters; `errcheck` exclusions documented there. |

@@ -27,9 +27,12 @@ Claude's answer, an email) is treated as untrusted:
   is passed as one argument, and refused if it starts with `-`.
 - docket never writes to a source, except two actions on messages, each only
   when you press its key: marking one read (`I`) and saving a reply draft
-  (`D`). For `claude-mail` docket enforces that, as below. For a command
-  source they are off until you name a program, and what that program does is
-  yours to trust: docket can't check that it only drafts.
+  (`D`). An `imap` source only ever sets the read flag of that one mail;
+  everything else opens the mailbox read-only, always over verified TLS. Its
+  `token_command` runs like a command source, and the token it prints is
+  never logged or shown. For `claude-mail` docket enforces it as below. For
+  a command source they are off until you name a program, and what that
+  program does is yours to trust: docket can't check that it only drafts.
 
 ## The Claude mail run
 
