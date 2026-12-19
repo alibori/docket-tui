@@ -12,19 +12,19 @@ dependency only when asked or needed for the change.
 | Widgets         | Bubbles v2 `charm.land/bubbles/v2`            | Only `key` (bindings) and `textinput` (filter, form, reply). Write simple views by hand rather than pulling in more widgets. |
 | ANSI            | `github.com/charmbracelet/x/ansi`             | Width-aware truncation; `ansi.Strip` in tests. |
 | Storage         | SQLite via `modernc.org/sqlite` (pure Go)     | `database/sql`, driver name `sqlite`, WAL, one connection. No ORM, plain SQL. |
-| Config          | TOML via `github.com/BurntSushi/toml`         | `config.toml` and `themes/*.toml`; written by hand-rolled `config.Save`. |
+| Config          | TOML via `github.com/BurntSushi/toml`         | `config.toml`, `themes/*.toml` and the add-on's `claude-mail.toml`; written by hand-rolled `config.Save`. |
 | Secrets         | `github.com/zalando/go-keyring`               | OS keyring (Secret Service, Keychain). |
 | GitHub          | `github.com/google/go-github/v93`             | REST client; `golang.org/x/sync/errgroup` limits concurrent PR lookups. |
 | Jira            | stdlib `net/http` + `encoding/json`           | Jira Cloud REST v3 (`/rest/api/3/search/jql`), no client library. |
 | Mail (IMAP)     | `github.com/emersion/go-imap/v2` (beta), `go-message` | `imapclient` for the protocol, `go-message` for MIME and charsets; tests use its `imapmemserver`. |
-| Mail (AI)       | the user's `claude` CLI, headless              | Run as a subprocess with stream-json output; never the Anthropic API. |
+| Mail (AI)       | the user's `claude` CLI, headless              | Only in the `docket-claude-mail` add-on: a subprocess with stream-json output; never the Anthropic API directly. |
 | Logging         | stdlib `log/slog`, text handler to a file     | `$XDG_STATE_HOME/docket/docket.log`. |
 | Tests           | stdlib `testing`, `net/http/httptest`         | No assertion or mock libraries. Run with `-race`. |
 | Lint            | golangci-lint v2 (`.golangci.yml`)            | Default linters; `errcheck` exclusions documented there. |
 | Make            | `Makefile`                                    | `build`, `install`, `test`, `lint`, `run`, `demo`. |
 
-Platforms: Linux and macOS (process groups in `proc_unix.go`;
-`proc_other.go` is the fallback). Terminal images (logo) through Bubble Tea's
+Platforms: Linux and macOS (process groups in `internal/proc/group_unix.go`;
+`group_other.go` is the fallback). Terminal images (logo) through Bubble Tea's
 image support on kitty/Ghostty/WezTerm/iTerm2/Sixel terminals.
 
 Not in the stack, on purpose: no web framework, no ORM, no CLI framework

@@ -12,11 +12,13 @@ import (
 	"github.com/alibori/docket-tui/internal/model"
 )
 
+var now = time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
+
 func TestParseCommand(t *testing.T) {
 	out := []byte(`[
 	  {"id": "LIN-1", "title": "  Ship   onboarding ", "status": "In Progress", "stage": "doing", "priority": 4,
 	   "due": "2026-12-20", "updated": "2026-12-17T08:00:00Z", "url": "https://linear.app/x/LIN-1", "detail": "From the web team", "inferred": true},
-	  {"id": "MR-7", "title": "Review the cache MR", "kind": "review", "url": "file:///etc/passwd"},
+	  {"id": "MR-7", "title": "Review the cache MR", "kind": "review", "url": "file:///etc/passwd", "ref": "thread-7"},
 	  {"id": "", "title": "no id"},
 	  {"id": "X", "title": ""},
 	  {"id": "Y", "title": "bad kind", "kind": "meeting"},
@@ -39,7 +41,7 @@ func TestParseCommand(t *testing.T) {
 		a.URL != "https://linear.app/x/LIN-1" || a.Detail != "From the web team" || !a.Inferred {
 		t.Errorf("a = %+v", a)
 	}
-	if b.Inferred || b.Kind != model.KindReview || b.URL != "" || !b.UpdatedAt.Equal(now) {
+	if a.Ref != "LIN-1" || b.Ref != "thread-7" || b.Inferred || b.Kind != model.KindReview || b.URL != "" || !b.UpdatedAt.Equal(now) {
 		t.Errorf("b = %+v", b)
 	}
 	if _, err := parseCommand([]byte(`{"id": "1"}`), model.KindIssue, now); err == nil {
@@ -51,7 +53,7 @@ func TestCommandFetch(t *testing.T) {
 	dir := t.TempDir()
 	script := filepath.Join(dir, "items")
 	os.WriteFile(script, []byte("#!/bin/sh\nprintf '[{\"id\":\"%s\",\"title\":\"from %s\"}]' \"$1\" \"$TEAM\"\n"), 0o755)
-	in, err := commandType.New(commandType.WithDefaults(Settings{"command": "TEAM=web " + script + " A-1", "kind": "message"}), Env{})
+	in, err := commandType.New(commandType.WithDefaults(Settings{"command": "TEAM=web " + script + " A-1", "kind": "message"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +75,7 @@ func TestCommandFetch(t *testing.T) {
 		{"command": script, "draft_command": "no-such-program-docket"},
 		{"command": script, "on_demand": "true"},
 	} {
-		if _, err := commandType.New(commandType.WithDefaults(bad), Env{}); err == nil {
+		if _, err := commandType.New(commandType.WithDefaults(bad)); err == nil {
 			t.Errorf("%v accepted", bad)
 		}
 	}
@@ -97,7 +99,7 @@ esac
 	build := func(s Settings) Source {
 		t.Helper()
 		s["command"] = script
-		src, err := commandType.New(commandType.WithDefaults(s), Env{})
+		src, err := commandType.New(commandType.WithDefaults(s))
 		if err != nil {
 			t.Fatal(err)
 		}

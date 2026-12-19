@@ -1,4 +1,4 @@
-package sources
+package claudemail
 
 import (
 	"cmp"
@@ -26,9 +26,20 @@ const (
 	markReadPrompt = `Call %[1]s once with threadId "%[2]s" and labelIds ["UNREAD"]. Call nothing else. Then answer only: done.`
 )
 
-// MailActor is implemented by sources that can mark a mail thread read.
-type MailActor interface {
-	MarkRead(ctx context.Context, ref string) error
+// Details is one thread, as docket's details_command prints it.
+type Details struct {
+	Fields   [][2]string `json:"fields"`
+	Body     string      `json:"body"`
+	Comments []Comment   `json:"comments"` // the messages, newest last
+	Total    int         `json:"total"`
+}
+
+// Comment is one message of a thread.
+type Comment struct {
+	Author string    `json:"author"`
+	When   time.Time `json:"date,omitzero"`
+	Text   string    `json:"text"`
+	Unread bool      `json:"unread"`
 }
 
 // readTool is the allowed tool that fetches a whole thread, if any.
@@ -46,7 +57,7 @@ func (c Claude) readTool() string {
 func (c Claude) Details(ctx context.Context, ref string) (Details, error) {
 	tool := c.readTool()
 	if tool == "" {
-		return Details{}, errors.New("add the tool that fetches a whole thread (e.g. mcp__claude_ai_Gmail__get_thread) to this source's read tools (s) to read mail here")
+		return Details{}, errors.New("add the tool that fetches a whole thread (e.g. mcp__claude_ai_Gmail__get_thread) to allowed_tools in the settings file to read mail here")
 	}
 	if !threadID.MatchString(ref) {
 		return Details{}, fmt.Errorf("%q is not a thread id", ref)
@@ -121,7 +132,7 @@ func takeSaved(path string) (string, error) {
 // the tool through with exactly that thread and label, nothing else.
 func (c Claude) MarkRead(ctx context.Context, ref string) error {
 	if c.MarkReadTool == "" {
-		return errors.New("marking read is off: set this source's mark-read tool (press s)")
+		return errors.New("marking read is off: set mark_read_tool in the settings file")
 	}
 	if !threadID.MatchString(ref) {
 		return fmt.Errorf("%q is not a thread id", ref)
@@ -144,7 +155,7 @@ func (c Claude) oneCall(ctx context.Context, prompt, tool, ref string, input map
 		}
 	}
 	if got := calls[tool]; len(got) > 0 {
-		return toolCall{}, fmt.Errorf("the mail service: %s", firstLine(got[len(got)-1].Result))
+		return toolCall{}, fmt.Errorf("the mail service: %s", model.FirstLine(got[len(got)-1].Result))
 	}
 	return toolCall{}, fmt.Errorf("claude did not call %s", tool)
 }
@@ -160,8 +171,8 @@ func parseThread(text string) Details {
 		Messages []map[string]any `json:"messages"`
 	}
 	if json.Unmarshal([]byte(text), &th) != nil || len(th.Messages) == 0 {
-		slog.Warn("mail: unexpected thread format", "start", firstLine(text))
-		return Details{Body: clipRunes(model.Clean(text, true), maxBody)}
+		slog.Warn("mail: unexpected thread format", "start", model.FirstLine(text))
+		return Details{Body: model.ClipRunes(model.Clean(text, true), maxBody)}
 	}
 	var d Details
 	for _, msg := range th.Messages {
@@ -183,7 +194,7 @@ func parseThread(text string) Details {
 		d.Comments = append(d.Comments, Comment{
 			Author: model.Clean(people(msg["sender"], names, true), false),
 			When:   when(str(msg["date"])),
-			Text:   clipRunes(model.Clean(body, true), maxBody),
+			Text:   model.ClipRunes(model.Clean(body, true), maxBody),
 			Unread: slices.Contains(labels, any("UNREAD")),
 		})
 	}
@@ -306,11 +317,4 @@ func stripQuoted(body string) string {
 		return s
 	}
 	return strings.TrimSpace(body) // nothing but a quote: show it rather than nothing
-}
-
-func clipRunes(s string, n int) string {
-	if r := []rune(s); len(r) > n {
-		return string(r[:n]) + "…"
-	}
-	return s
 }

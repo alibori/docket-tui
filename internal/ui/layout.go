@@ -350,7 +350,7 @@ func (m Model) sourcesBlock(w int) string {
 }
 
 // elapsed is how long something has been running, for the slow runs
-// (Claude takes up to minutes): "14s".
+// (an AI takes up to minutes): "14s".
 func elapsed(start, now time.Time) string {
 	return fmt.Sprintf("%ds", max(0, int(now.Sub(start).Seconds())))
 }

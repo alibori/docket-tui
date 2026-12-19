@@ -11,8 +11,7 @@ A terminal planner that shows what to work on today, this week and this
 month: issues, code reviews and messages from the sources you configure.
 It is not tied to any service: a source is any program that prints JSON
 (Linear, GitLab, your own scripts, …) or one of the built-in types, which
-today are Jira, GitHub and mail (over IMAP, or read by AI through the
-`claude` CLI).
+today are Jira, GitHub and mail over IMAP.
 None is set up for you, and you only need the ones you use.
 
 The aim is to keep the trackers and the mailbox closed: you read things in
@@ -31,11 +30,14 @@ Go 1.27+:
 CGO_ENABLED=0 go install github.com/alibori/docket-tui/cmd/docket@latest
 ```
 
+The downloads also hold `docket-claude-mail`, an optional
+[add-on](#mail-read-by-claude); docket doesn't need it.
+
 From a clone:
 
 ```sh
-make install      # static binary in ~/go/bin/docket, then run `docket` (or `docket --demo`)
-make build        # static binary in bin/docket (CGO_ENABLED=0)
+make install      # static binaries in ~/go/bin, then run `docket` (or `docket --demo`)
+make build        # static binaries in bin (CGO_ENABLED=0)
 make demo         # try it with made-up items (uses an in-memory cache)
 make test
 make lint         # golangci-lint v2, settings in .golangci.yml
@@ -70,7 +72,6 @@ accounts), and they share their tab, each row labelled with its source.
 | `jira`        | Jira Cloud issues matched by a JQL search              | Issues |
 | `github`      | pull requests waiting for your review, and your own    | Code   |
 | `imap`        | your unread mail, from any IMAP server                 | Inbox  |
-| `claude-mail` | your unread mail, read by the `claude` CLI             | Inbox  |
 | `command`     | whatever a program prints as JSON (see below)          | its `kind` |
 
 Press `s` to list, add (`a`), edit (`enter`) or delete (`x`) sources; the
@@ -135,15 +136,6 @@ token_command = ""                 # OAuth instead of a password, see below
 mailbox = "INBOX"
 days = 7                           # unread mail of the last days; 0 = any age
 interval_minutes = 5
-
-[sources.ai-mail]
-type = "claude-mail"
-command = "claude"                 # name on $PATH or full path; may start with VAR=value
-                                   # like an alias: "CLAUDE_CONFIG_DIR=$HOME/.claude-alt claude"
-allowed_tools = []                 # read-only MCP tools, see below
-interval_minutes = 30              # mail check, minutes; 0 = only on R
-draft_tool = "mcp__claude_ai_Gmail__create_draft"         # for D; "" = off
-mark_read_tool = "mcp__claude_ai_Gmail__unlabel_thread"   # for I; "" = off
 ```
 
 ## GitHub
@@ -206,7 +198,8 @@ the only thing docket ever changes in the mailbox.
 No AI reads this mail, so docket can't tell which ones need you: they show
 in the Inbox, not the Agenda. Each mail is shown on its own rather than as a
 thread, it can't draft replies (`D`), and `o` has no link to open.
-For those there is `claude-mail`, below.
+For those, have an AI read it: see
+[Mail with an AI](#mail-with-an-ai) below.
 
 ## Command sources
 
@@ -244,6 +237,7 @@ Each item:
 | `url`      |          | `http(s)` link opened by `o`                                   |
 | `detail`   |          | longer text for the detail panel; messages start it with the lines `From: …` and `Subject: …` |
 | `inferred` |          | `true` if an AI wrote it: marked ✦                              |
+| `ref`      |          | what the commands below get instead of `id`; `""` on a message = it can't be read, marked or answered |
 
 Invalid items are dropped and logged; a non-zero exit is shown with the
 first line of the program's standard error. The program runs with docket's
@@ -263,9 +257,11 @@ Two adapters to copy, use or start from, with their settings at the top:
 ### Details, mark read and drafts
 
 Three optional commands give a command source what the built-in ones have.
-Each runs like `command` (no shell), with the item's `id` added as the last
+Each runs like `command` (no shell), with the item's `id` (or its `ref`) added as the last
 argument; a non-zero exit is a failure, shown with the first line of its
-standard error. An id that starts with `-` is refused, since a program could
+standard error. When docket quits, the time is up or you close the details, a
+running program gets SIGTERM, and is killed if it is still there 2 seconds
+later. An id that starts with `-` is refused, since a program could
 take it for a flag.
 
 | Setting             | Runs                                   | Must do                          | Stopped after |
@@ -292,11 +288,11 @@ its thread. `total` is how many there are if you print only the last ones.
 docket can't check what your programs do: whether `draft_command` only
 drafts is up to you.
 
-### Mail with another AI
+### Mail with an AI
 
-There is no ready-made mail source for other AIs, only `claude-mail` below.
-If yours has a command-line tool that can read your mail, a script around it
-can be a command source:
+For Claude there is a ready-made add-on, below. If another AI has a
+command-line tool that can read your mail, a script around it can be a command
+source:
 
 ```toml
 [sources.mail]
@@ -315,8 +311,8 @@ Agenda), `From: …` and `Subject: …` lines and a summary in `detail`, and
 `inferred: true`.
 
 Anyone can send you an email, and here an AI reads it, so an email may try to
-give it orders. None of docket's protections for `claude-mail` apply to your
-script. At least:
+give it orders. docket can't protect you from what
+your script lets it do. At least:
 
 - Give the AI only tools that read mail, through the tool's own allowlist and
   not only in the prompt: no shell, files, web, sending or deleting.
@@ -329,97 +325,14 @@ script. At least:
 Check too that your plan's terms allow running the tool this way. An adapter
 for `examples/` that you have tried on a real mailbox is very welcome.
 
-## Mail through the Claude CLI (`claude-mail`)
+### Mail read by Claude
 
-**Experimental.** It relies on details of the `claude` CLI that are not a
-stable interface (`claude auth status --json`, the stream-json events, how
-it saves long tool results), so a new Claude Code release can break it.
-Tested with Claude Code 2.1.352.
-
-This type reads mail through a mail connector of the `claude` CLI; its
-defaults are the claude.ai **Gmail** connector's tools. Listing unread mail
-works with any mail connector; reading a thread, marking it read and
-drafting a reply pass Gmail's argument names (`threadId`, `labelIds`,
-`replyToMessageId`), so those need a connector with the same ones. For a
-mail service without such a connector, a `command` source can list messages
-(kind `message`).
-
-docket never calls the Anthropic API. It runs the `claude` CLI you already have,
-in headless mode (Haiku), and only ever on your **claude.ai subscription**:
-
-1. `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL` and the
-   Bedrock/Vertex/Foundry switches are removed from Claude's environment (also
-   if you put them in its `command`).
-2. Before each run docket asks `claude auth status --json` (no model call) and
-   refuses to run unless it reports `authMethod: claude.ai` on `firstParty`.
-   This also catches keys from an `apiKeyHelper` or an `env` block in your
-   Claude settings.
-3. During the run docket reads Claude's `init` event and kills it at once if
-   `apiKeySource` is anything but `"none"`, or if no `init` event arrives.
-
-A refused run shows as a red `Mail failed` (the source's label) in the status
-bar; `?` shows the reason. Claude lists your
-**unread inbox** threads of the last 7 days (at most 50) and marks the ones
-that need action from you. The Inbox tab shows them like Gmail's inbox, newest
-first, one row each: sender, subject, a one- or two-sentence summary, a
-`reply` or `task` tag (with the deadline) when it needs you, and when it
-arrived. Only the ones that need you appear in the Agenda. Each check replaces
-the list, so mail you have read disappears at the next check. `x` on a mail
-item marks it done (in docket only); `f` → Needs me hides the rest.
-
-1. Connect Gmail to Claude (the claude.ai Gmail connector). Check it is listed
-   by `claude mcp list` for the account docket runs (its `command`).
-2. Put only read-only tools in its `allowed_tools` (the form calls them "Read tools"), e.g.
-
-   ```toml
-   allowed_tools = ["mcp__claude_ai_Gmail__search_threads", "mcp__claude_ai_Gmail__get_thread"]
-   ```
-
-   docket refuses names that are not `mcp__…` tools or that contain words like
-   send, reply, draft, label, delete or update.
-3. If you run Claude with a separate config dir, put it in the command like an
-   alias: `command = "CLAUDE_CONFIG_DIR=$HOME/.claude-alt claude"`.
-
-**Reading a mail (`enter`).** Read older messages of a thread fold to one line, like Gmail; the latest and unread ones stay open, `e` opens all. Quoted history under replies ("On … wrote:", Outlook's "From: … Sent:", `>` lines) is cut. A short run (Haiku, 10–60 s) in which Claude
-may only call `get_thread` (it must be in `allowed_tools`), and only on that
-thread. docket shows the tool's own output, not Claude's account of it:
-every message with sender, date, recipients and plain-text body, minus the
-quoted earlier mail at the end of replies. It is kept until the next `r`.
-If Gmail's answer has a shape docket doesn't know, it is shown as it came.
-
-**Marking read (`I`, as in Gmail).** A run in which Claude may only call
-`mark_read_tool`, and the guard hook lets that call through only with
-exactly `threadId` = that thread and `labelIds` = `["UNREAD"]`
-(`docket --guard-pin`). On success the mail leaves the list.
-
-**Drafting a reply (`D`).** On a mail, `D` asks for optional instructions
-("accept and propose Tuesday 10:00"; empty = Claude decides) and starts a
-separate run in the background (Sonnet, up to 3 minutes). Claude reads the
-thread and saves **one Gmail draft** replying to its latest message, with
-your signature; the draft and who it goes to then show in the item's
-details, and `o` opens the thread to read, edit and send it yourself. That
-run may use your `allowed_tools` plus `draft_tool` and nothing else (same
-guard hook); docket accepts only a draft tool that can't send, reply, update
-or delete. It counts the draft tool's calls in the run, so a run that made
-no draft (or more than one) is reported as failed whatever Claude answers.
-Claude still reads the email as data, but a draft is written from it, and
-an email can try to steer what Claude writes or whom it addresses
-(prompt injection): read the draft and its recipients before sending. See
-[SECURITY.md](SECURITY.md).
-
-It only runs while docket is open (there is no background service): never
-at startup, only on `R` and every `interval_minutes` (default 30,
-0 = only on `R`; also in the settings form), in the background. A new
-interval applies as soon as you save. A run takes 10–60 s, at most 3 minutes.
-
-**How the run is locked down.** `--tools ""` removes every built-in tool (no
-shell, files or web); `--permission-mode dontAsk` refuses anything not in
-`--allowedTools`; and a `PreToolUse` hook passed with `--settings` runs
-`docket --guard <tools>` before every tool call and blocks anything not on your
-list. The hook is needed because the claude.ai connectors only load together
-with your own Claude settings, whose allow rules can permit write tools (Jira
-edits, for example); a hook's block wins over any allow rule. The prompt also
-tells Claude to treat email as data, not instructions.
+[`docket-claude-mail`](cmd/docket-claude-mail) is an add-on in this
+repository: a separate program that lists, reads, marks read and answers your
+mail by running your own `claude` CLI, with the protections above built in.
+docket itself contains nothing of it; you plug it in as a command source. Its
+[README](cmd/docket-claude-mail/README.md) says how, and what it does to stay
+safe.
 
 ## Keys
 
@@ -442,18 +355,18 @@ tells Claude to treat email as data, not instructions.
 | `D`            | message: draft a reply (saved as a draft, never sent), if its source can |
 | `I`            | message: mark as read at the source, if it can   |
 | `e`            | in a message thread: expand / fold older messages |
-| `r` / `R`      | refresh / also on-demand sources (like Claude mail) |
+| `r` / `R`      | refresh / also on-demand sources (like mail read by an AI) |
 | `/`            | search titles, statuses, sources and mail (enter keeps it, esc clears it) |
 | `f`            | this tab's filters (see below)                   |
 | `s`            | sources: add (`a`), edit (`enter`), delete (`x`)  |
 | `?`            | help                                             |
-| `q`            | quit (asks again while Claude drafts or marks mail read) |
+| `q`            | quit (asks again while a reply is drafted or mail marked read) |
 
 The footer always lists the keys of what is on screen, as many as fit;
 `?` lists them all. In the details, `x`, `I` and `← →` keep the popup open
 on the next item, so you can go through a list without leaving it; a
 mail's thread only loads when you press `enter` there, since reading it
-takes a Claude run, and `esc` while it loads stops that run.
+with an on-demand source takes a slow run, and `esc` while it loads stops that run.
 
 Dismissing (`x`) only hides the item in docket: its source is not
 touched. It stays hidden across syncs and restarts; `u` brings back the last
@@ -467,7 +380,7 @@ source still returns it) to bring back any one, and
   each source's last sync, in `?`.
 - `docket --print` (add `--all` for on-demand sources such as mail) runs the sources outside the TUI
   and prints errors plainly.
-- Details, including Claude's stderr and any dropped Claude elements, are in
+- Details, including any items dropped as invalid, are in
   `~/.local/state/docket/docket.log`.
 - docket needs a terminal of at least 60×15; the detail panel on the right
   appears from 110 columns, a third of the width (at least 38 columns).
@@ -496,8 +409,8 @@ source still returns it) to bring back any one, and
   closed issues, merged PRs and read mail disappear. `last_sync` is the start
   time of the last successful sync and is passed as `since`; a failed sync
   keeps the old items and `last_sync` and stores the error. All sources return
-  full snapshots and ignore `since`: Claude always reviews the last 7 days of
-  unread mail, so the Inbox tab matches what is unread in the mailbox.
+  full snapshots and ignore `since`, so the Inbox tab matches what is unread
+  in the mailbox.
 - **Dismissals** are a separate `dismissed` table that `Items()` filters out,
   so they survive the replace-on-sync above and apply to any source.
 - **Day view of today** shows Overdue, Due today and No due date (and moves
@@ -522,22 +435,22 @@ source still returns it) to bring back any one, and
   the names don't fit); the list; from 110 columns a detail panel, a third of the width,
   for the selected item (or the focused day in Month). Once the selection
   rests on an item for 0.3 s the panel loads its full view (Jira:
-  description and comments), never for on-demand sources such as Claude
-  mail, which wait for `enter`. The header holds state, not keys: keys are
+  description and comments), never for on-demand sources such as mail
+  read by an AI, which wait for `enter`. The header holds state, not keys: keys are
   only in the footer, which shows those of whatever is on screen (a
   popup's included) in order of use, dropping whole ones that don't fit,
   and fully in `?`, which also explains the symbols and shows each
   source's state, and scrolls when it doesn't fit. The status bar has the
   position (`3 of 14`), one "synced" age for the sources `r` refreshes,
   on-demand sources by name, and only otherwise what is running (with
-  seconds, since Claude runs take minutes) or failed. Below 100 columns
+  seconds, since an AI can take minutes) or failed. Below 100 columns
   the Inbox leaves out the summary column (the panel or `enter` show it)
   so subjects stay readable. Wording avoids internal names: "needs your
   reply", not `needs_reply`; Jira priorities as High/Low; empty fields are
   left out; red only for failures, overdue dates, today and the active
   tab. Overdue dates also start with `!`, so they don't rely on colour.
 - **Sorting**: priority (high first), then due date, then title.
-- **`o` only opens `http(s)` URLs**, since URLs from Claude are untrusted.
+- **`o` only opens `http(s)` URLs**, since URLs from sources are untrusted.
 - **Single SQLite connection** (`SetMaxOpenConns(1)`), WAL and a busy timeout:
   concurrent syncs serialise their writes; plenty for a personal tool.
 - **`--demo`** uses an in-memory database and a fake source, so it never
@@ -582,9 +495,6 @@ source still returns it) to bring back any one, and
   settings form and validation all come from that list, so adding a type
   touches nothing else. Source names key items, sync state and secrets, so
   they can't be renamed in the form.
-- **No chat source for now.** Google Chat isn't reachable from the `claude`
-  CLI (no connector), and Gmail only holds a few Chat notification emails, so
-  there is no chat type. Add one when a connector exists.
 - **GitHub search** uses the issue search API with advanced syntax, so several
   orgs become `(org:a OR org:b)`. Only the first 100 results per search are
   read (logged if there are more).
@@ -609,21 +519,18 @@ source still returns it) to bring back any one, and
 - **GitHub priorities**: 3 = needs you (review requested, CI failing or changes
   requested), 2 = ready to merge (approved, CI not pending, not draft), 1 =
   waiting on others.
-- **The Inbox tab is an inbox**: every unread inbox thread, not only action
-  items, because reading mail in docket is the point. "fyi" threads (nothing
-  asked of you) stay out of the Agenda. The arrival date and the Gmail thread
-  id come from the same run; the id is kept only if it looks like one
-  (letters, digits, `-`, `_`), since it goes into the drafting prompt.
-- **Mail items are replaced on every check** rather than added up, so reading
-  an email in Gmail clears it from docket (adding up new mail drifts from
-  what is unread in the mailbox). An item's id is a
-  hash of its thread URL (or title), so a dismissed thread stays dismissed.
-- **Claude output** is validated element by element: the title must be
-  non-empty, the kind "needs_reply", "task" or "fyi", and the due
-  date ISO 8601 (a plain date counts as local midnight). Bad elements are
-  dropped and logged; a link that is not http(s) is removed but the item kept.
 - **Mail priorities**: needs reply 3, task 2, fyi 1, so they sort among the Jira and
   GitHub items that need you rather than under ~300 undated Jira issues.
+- **The Inbox tab is an inbox**: every unread mail, not only action items,
+  because reading mail in docket is the point. Mail that asks nothing of you
+  stays out of the Agenda.
+- **No AI in docket itself.** Reading mail with Claude is an add-on
+  (`cmd/docket-claude-mail`) on the same command protocol anyone can use, so
+  the core favours no AI and its safety rules don't depend on one vendor's
+  program. It stays in this repository so both are tested together.
+- **An item's `ref` is apart from its `id`**: the id keys dismissals and must
+  never change; what a program needs to find the item again may be something
+  else, or missing.
 - **Tabs by kind, not by source**: every item is an `issue`, a `review`
   (someone waits for your review), a `change` (your own pull/merge request)
   or a `message`. The tabs are Agenda (Day/Week/Month across everything),
@@ -665,18 +572,16 @@ source still returns it) to bring back any one, and
   when you open an issue, not for all of them on every sync; Atlassian's rich
   text (ADF) is flattened to plain text with bullets and numbered lists. The
   popup shows the summary, description and comments first and the reference
-  fields last. Mail threads load when you open one, through Claude
-  (`get_thread`). GitHub PRs have no full view yet.
-- **Mail context comes from the same Claude run** (sender, subject, a 1–3
-  sentence summary), so it costs no extra run and needs no Gmail API.
+  fields last. GitHub PRs have no full view yet.
 - **Outside text is cleaned** of control characters (escape sequences
   included) before it is stored or shown, so an email or issue can't mess
   with the terminal.
 - **Quitting stops background work.** Syncs share a context that is
-  cancelled on quit; the claude process runs in its own process group so the
-  whole group (claude, its MCP servers and hooks) is killed, and docket waits
-  up to 3 s for that before exiting. Otherwise a check in progress would run
-  on, up to 3 minutes, after docket had closed.
+  cancelled on quit, and docket waits up to 3 s for them. A program runs in
+  its own process group, so whatever it started goes too. It gets SIGTERM
+  before SIGKILL, so that one which runs others in groups of their own (as
+  the Claude add-on does) can stop them; otherwise they would run on, up to
+  3 minutes, after docket had closed.
 
 ## Contributing and security
 

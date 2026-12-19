@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/alibori/docket-tui/internal/model"
+	"github.com/alibori/docket-tui/internal/proc"
 )
 
 // Command is a source made of programs that print JSON: a way to add
@@ -38,7 +39,7 @@ type program struct {
 // Time limits: a program that hangs is stopped.
 const (
 	commandTimeout = time.Minute
-	slowTimeout    = 3 * time.Minute // as long as a Claude run gets
+	slowTimeout    = 3 * time.Minute // an AI may take minutes
 )
 
 // timeout is how long a run of c may take, other than a draft.
@@ -54,7 +55,7 @@ func newProgram(line string) (program, error) {
 	if line == "" {
 		return program{}, nil
 	}
-	env, path, args, err := splitCommandLine(line, true)
+	env, path, args, err := proc.SplitCommandLine(line, true)
 	if err != nil {
 		return program{}, err
 	}
@@ -72,7 +73,7 @@ func (p program) run(ctx context.Context, timeout time.Duration, stdin string, e
 	defer cancel()
 	cmd := exec.CommandContext(ctx, p.Path, slices.Concat(p.Args, extra)...)
 	cmd.Env = append(os.Environ(), p.Env...)
-	ownGroup(cmd) // a timeout kills the program and whatever it started
+	proc.StopGently(cmd) // and whatever it started
 	cmd.Stdin = strings.NewReader(stdin)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
@@ -85,7 +86,7 @@ func (p program) run(ctx context.Context, timeout time.Duration, stdin string, e
 	case ctx.Err() != nil: // stopped on purpose: the UI shows no error for it
 		return nil, ctx.Err()
 	}
-	return nil, fmt.Errorf("%s: %w %s", p.Path, err, firstLine(stderr.String()))
+	return nil, fmt.Errorf("%s: %w %s", p.Path, err, model.FirstLine(stderr.String()))
 }
 
 // runFor is run with item id as the last argument. The id comes from
@@ -110,6 +111,7 @@ type commandItem struct {
 	URL      string  `json:"url"`
 	Detail   string  `json:"detail"`
 	Inferred bool    `json:"inferred"`
+	Ref      *string `json:"ref"` // what the other programs get instead of id; "" = none
 }
 
 // Fetch runs the list program and reads its standard output: a JSON array
@@ -149,7 +151,7 @@ func parseDetails(out []byte) (Details, error) {
 	if err := json.Unmarshal(out, &raw); err != nil {
 		return Details{}, fmt.Errorf("the output is not a JSON object with the details: %w", err)
 	}
-	d := Details{Body: clipRunes(model.Clean(raw.Body, true), maxBody), Total: max(raw.Total, len(raw.Comments))}
+	d := Details{Body: model.ClipRunes(model.Clean(raw.Body, true), maxBody), Total: max(raw.Total, len(raw.Comments))}
 	for _, f := range raw.Fields {
 		if len(f) != 2 {
 			return Details{}, errors.New("each of fields must be a [label, value] pair")
@@ -157,12 +159,12 @@ func parseDetails(out []byte) (Details, error) {
 		d.Fields = append(d.Fields, [2]string{model.Clean(f[0], false), model.Clean(f[1], false)})
 	}
 	for _, c := range raw.Comments[max(0, len(raw.Comments)-maxComments):] {
-		at, err := parseDue(c.Date)
+		at, err := model.ParseTime(c.Date)
 		if err != nil && c.Date != "" {
-			return Details{}, fmt.Errorf("comment date %q is not ISO 8601", c.Date)
+			return Details{}, fmt.Errorf("comment date: %w", err)
 		}
 		d.Comments = append(d.Comments, Comment{Author: model.Clean(c.Author, false), When: at,
-			Text: clipRunes(model.Clean(c.Text, true), maxBody), Unread: c.Unread})
+			Text: model.ClipRunes(model.Clean(c.Text, true), maxBody), Unread: c.Unread})
 	}
 	return d, nil
 }
@@ -188,7 +190,7 @@ func (c Command) Draft(ctx context.Context, id, instructions string) (Draft, err
 		slog.Warn("command: draft saved, but its output is not {to, body}", "err", err)
 		return Draft{}, nil
 	}
-	return Draft{To: model.Clean(d.To, false), Body: clipRunes(model.Clean(d.Body, true), maxBody)}, nil
+	return Draft{To: model.Clean(d.To, false), Body: model.ClipRunes(model.Clean(d.Body, true), maxBody)}, nil
 }
 
 func parseCommand(out []byte, kind string, now time.Time) ([]model.Item, error) {
@@ -204,7 +206,7 @@ func parseCommand(out []byte, kind string, now time.Time) ([]model.Item, error) 
 			err = fmt.Errorf("id %q twice", it.ID)
 		}
 		if err != nil {
-			slog.Warn("command: dropped element", "err", err, "element", firstLine(string(raw)))
+			slog.Warn("command: dropped element", "err", err, "element", model.FirstLine(string(raw)))
 			continue
 		}
 		seen[it.ID] = true
@@ -229,6 +231,9 @@ func commandToItem(raw json.RawMessage, kind string, now time.Time) (model.Item,
 	}
 	it := model.Item{ID: c.ID, Title: c.Title, Kind: cmp.Or(c.Kind, kind), Status: c.Status, Stage: c.Stage,
 		Priority: c.Priority, Detail: c.Detail, UpdatedAt: now, Ref: c.ID, Inferred: c.Inferred}
+	if c.Ref != nil {
+		it.Ref = *c.Ref
+	}
 	if !slices.Contains(model.Kinds, it.Kind) {
 		return model.Item{}, fmt.Errorf("kind %q is not one of %s", it.Kind, strings.Join(model.Kinds, ", "))
 	}
@@ -236,14 +241,14 @@ func commandToItem(raw json.RawMessage, kind string, now time.Time) (model.Item,
 		return model.Item{}, fmt.Errorf("stage %q is not todo, doing or done", it.Stage)
 	}
 	if c.Due != nil && *c.Due != "" {
-		d, err := parseDue(*c.Due)
+		d, err := model.ParseTime(*c.Due)
 		if err != nil {
-			return model.Item{}, err
+			return model.Item{}, fmt.Errorf("due: %w", err)
 		}
 		it.Due = &d
 	}
 	if c.Updated != nil && *c.Updated != "" {
-		d, err := parseDue(*c.Updated)
+		d, err := model.ParseTime(*c.Updated)
 		if err != nil {
 			return model.Item{}, fmt.Errorf("updated: %w", err)
 		}
@@ -273,7 +278,7 @@ var commandType = Type{
 		{Key: "draft_command", Label: "Draft command",
 			Help: "Optional, for messages. Saves a reply draft when you press D; docket adds the message's id as the last argument and gives your instructions as its input. It should never send. Empty = off."},
 	}, issueFields...),
-	New: func(s Settings, _ Env) (Source, error) {
+	New: func(s Settings) (Source, error) {
 		if s.Str("command") == "" {
 			return nil, errors.New("the command can't be empty")
 		}

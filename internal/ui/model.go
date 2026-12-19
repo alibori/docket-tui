@@ -60,11 +60,10 @@ type Options struct {
 	// and again (in the background) after the settings form saves. The ones
 	// with problems are left out and named in the error.
 	Sources func(config.Config) ([]sources.Instance, error)
-	Env     sources.Env // what building a source needs (the settings form checks them)
 	Theme   config.Theme
 	Notice  string // shown in the footer until the first key press
-	// Ctx is cancelled when docket quits: running syncs (and the claude
-	// process) stop. Jobs counts them so main can wait for that.
+	// Ctx is cancelled when docket quits: running syncs (and the
+	// programs they run) stop. Jobs counts them so main can wait for that.
 	Ctx       context.Context
 	Jobs      *sync.WaitGroup
 	NoticeErr bool // show Notice as an error (red)
@@ -155,7 +154,7 @@ type (
 type detailEntry struct {
 	loading bool
 	started time.Time          // when loading began
-	cancel  context.CancelFunc // stops the loading (closing the popup stops a Claude run)
+	cancel  context.CancelFunc // stops the loading (closing the popup stops a slow run)
 	d       sources.Details
 	err     error
 }
@@ -246,7 +245,7 @@ func (m Model) load() tea.Msg {
 	return loadedMsg{items, syncs, err}
 }
 
-// clock ticks every second: dates roll over, and the slow runs (Claude's,
+// clock ticks every second: dates roll over, and the slow runs (an AI's,
 // up to minutes) show how long they have been going.
 func clock() tea.Cmd {
 	return tea.Tick(time.Second, func(t time.Time) tea.Msg { return clockMsg(t) })
@@ -682,7 +681,7 @@ func (m Model) quit(armed bool) (tea.Model, tea.Cmd) {
 }
 
 // stopLoading stops fetching the detail popup's item, when the popup
-// closes or moves on: a Claude run reading a mail needn't run on for
+// closes or moves on: a slow run reading a mail needn't run on for
 // nothing. enter fetches it again.
 func (m *Model) stopLoading() {
 	if e, ok := m.details[m.detailID]; ok && e.loading {
@@ -699,7 +698,7 @@ func (m Model) selectedID() string {
 
 // peek asks to load the selected item's full view for the side panel once
 // the selection rests on it; only where that is cheap (not an on-demand
-// source: no Claude run without enter) and the panel shows.
+// source: no slow run without enter) and the panel shows.
 func (m Model) peek() tea.Cmd {
 	it, ok := m.selected()
 	if !ok || m.mode != modeMain || m.w < rightFrom {
@@ -740,7 +739,7 @@ func (m *Model) restore() tea.Cmd {
 
 // showDetail points the detail popup at the selected item, from the top
 // and folded, and loads its full view. A full view that takes an
-// on-demand run (Claude reading a mail) only loads when fetch is true (the
+// on-demand run (an AI reading a mail) only loads when fetch is true (the
 // user pressed enter), not when the popup moves on to the next item.
 func (m *Model) showDetail(fetch bool) tea.Cmd {
 	it, ok := m.selected()
@@ -899,7 +898,7 @@ func (m *Model) loadDetails(it model.Item) tea.Cmd {
 	}
 	in, _ := m.inst(it.Source)
 	d, ok := sources.DetailerOf(in.Src)
-	if !ok {
+	if !ok || it.Kind == model.KindMessage && it.Ref == "" { // "": no thread to read
 		return nil
 	}
 	id, wait := strings.TrimPrefix(it.ID, it.Source+":"), 20*time.Second
@@ -907,7 +906,7 @@ func (m *Model) loadDetails(it model.Item) tea.Cmd {
 		id = it.Ref
 	}
 	if in.OnDemand {
-		wait = 4 * time.Minute // e.g. a Claude run, which stops itself at 3
+		wait = 4 * time.Minute // more than any program gets
 	}
 	stop, cancel := context.WithCancel(m.opts.Ctx)
 	m.details[it.ID] = detailEntry{loading: true, started: time.Now(), cancel: cancel}
@@ -1039,7 +1038,7 @@ func (m Model) openSelected() tea.Cmd {
 	}
 	url := it.URL
 	return func() tea.Msg {
-		// Only hand real web links to the opener: URLs from Claude are untrusted.
+		// Only hand real web links to the opener: URLs from sources are untrusted.
 		if !strings.HasPrefix(url, "https://") && !strings.HasPrefix(url, "http://") {
 			return flashMsg("This item has no link to open.")
 		}

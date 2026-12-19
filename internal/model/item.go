@@ -36,7 +36,7 @@ type Item struct {
 	Due       *time.Time
 	UpdatedAt time.Time
 	URL       string
-	Inferred  bool   // true if extracted by Claude rather than read from an API
+	Inferred  bool   // true if extracted by an AI rather than read from an API
 	Detail    string // optional longer text, e.g. who sent an email and what it asks
 	Stage     string // StageTodo | StageDoing | StageDone, "" if unknown
 	Ref       string // the source's own id for follow-ups, e.g. the Gmail thread id

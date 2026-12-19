@@ -5,8 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
@@ -129,26 +127,17 @@ func (f Field) Format(s Settings) string {
 	return s.Str(f.Key)
 }
 
-// Env is what building a source may need from the running program.
-type Env struct {
-	Exe      string // docket's own binary, run as the Claude tool guard
-	StateDir string // a working directory without project files
-}
-
 // Type is a kind of source docket can run, with the settings it takes.
 type Type struct {
 	Name, Label, About string
 	Fields             []Field
-	// OnDemand types refresh only on R and their interval (slow or costly).
-	// Others may offer it as a Bool field called on_demand.
-	OnDemand bool
 	// New builds the source from complete settings (defaults filled in,
 	// secrets resolved, required ones present) or says what is wrong.
-	New func(s Settings, env Env) (Source, error)
+	New func(s Settings) (Source, error)
 }
 
 // Types are the source types, in the order the settings form offers them.
-var Types = []Type{jiraType, githubType, imapType, claudeMailType, commandType}
+var Types = []Type{jiraType, githubType, imapType, commandType}
 
 // TypeNamed is the type called name.
 func TypeNamed(name string) (Type, bool) {
@@ -202,7 +191,7 @@ var jiraType = Type{
 		{Key: "jql", Label: "JQL", Default: DefaultJQL,
 			Help: "Which issues to show. Default: assigned to me and not done."},
 	}, issueFields...),
-	New: func(s Settings, _ Env) (Source, error) {
+	New: func(s Settings) (Source, error) {
 		url := strings.TrimRight(s.Str("base_url"), "/")
 		if !strings.HasPrefix(url, "https://") {
 			return nil, errors.New("the site URL must start with https://")
@@ -227,7 +216,7 @@ var githubType = Type{
 		{Key: "api_url", Label: "API URL", Placeholder: "https://api.github.com",
 			Help: "For GitHub Enterprise Server: its API address, e.g. https://github.example.com/api/v3. Empty = github.com."},
 	},
-	New: func(s Settings, _ Env) (Source, error) {
+	New: func(s Settings) (Source, error) {
 		for _, org := range s.List("orgs") {
 			if !githubName.MatchString(org) {
 				return nil, fmt.Errorf("%q is not a GitHub org or user name", org)
@@ -242,159 +231,4 @@ var githubType = Type{
 		}
 		return g, nil
 	},
-}
-
-// DefaultMailInterval is how often (minutes) Claude checks mail unless set.
-const DefaultMailInterval = 30
-
-// Default draft and mark-read tools: the claude.ai Gmail connector's.
-const (
-	DefaultDraftTool    = "mcp__claude_ai_Gmail__create_draft"
-	DefaultMarkReadTool = "mcp__claude_ai_Gmail__unlabel_thread"
-)
-
-var claudeMailType = Type{
-	Name: "claude-mail", Label: "Mail", OnDemand: true,
-	About: "your unread mail, read by the claude CLI through a mail connector",
-	Fields: []Field{
-		{Key: "command", Label: "Claude command", Default: "claude", Required: true,
-			Help: "How to start Claude: a name on $PATH or a full path, optionally after VAR=value settings like an alias, e.g. CLAUDE_CONFIG_DIR=$HOME/.claude-alt claude. Shell aliases themselves don't work here."},
-		{Key: "allowed_tools", Label: "Read tools", Kind: List, Required: true,
-			Placeholder: "mcp__claude_ai_Gmail__search_threads, mcp__claude_ai_Gmail__get_thread",
-			Help:        "Read-only MCP tools Claude may use to read your mail, separated by commas; include the one that fetches a whole thread (…get_thread) to read mail in docket. `claude mcp list` shows your servers. Tools that send, reply, draft, label or delete are refused."},
-		{Key: "interval_minutes", Label: "Check every (min)", Kind: Number, Default: strconv.Itoa(DefaultMailInterval),
-			Help: "Minutes between automatic mail checks. 0 = only when you press R."},
-		{Key: "draft_tool", Label: "Draft tool", Default: DefaultDraftTool,
-			Help: "The tool that saves a reply draft when you press D (never sends). Empty = drafting off."},
-		{Key: "mark_read_tool", Label: "Mark-read tool", Default: DefaultMarkReadTool,
-			Help: "The tool that removes the UNREAD label when you press I; docket lets it touch only that thread and label. Empty = off."},
-	},
-	New: func(s Settings, env Env) (Source, error) {
-		envs, prog, err := SplitCommand(s.Str("command"))
-		if err != nil {
-			return nil, err
-		}
-		if _, err := exec.LookPath(prog); err != nil {
-			return nil, fmt.Errorf("can't find the program %q: check the spelling, or use its full path", prog)
-		}
-		for _, t := range s.List("allowed_tools") {
-			if err := checkReadOnlyTool(t); err != nil {
-				return nil, err
-			}
-		}
-		if t := s.Str("draft_tool"); t != "" {
-			if err := checkDraftTool(t); err != nil {
-				return nil, err
-			}
-		}
-		if t := s.Str("mark_read_tool"); t != "" {
-			if err := checkMarkReadTool(t); err != nil {
-				return nil, err
-			}
-		}
-		if env.Exe == "" {
-			return nil, errors.New("can't find docket's own binary for the tool guard")
-		}
-		return Claude{Program: prog, Env: envs, Tools: s.List("allowed_tools"), DraftTool: s.Str("draft_tool"),
-			MarkReadTool: s.Str("mark_read_tool"), Dir: env.StateDir, Guard: env.Exe}, nil
-	},
-}
-
-var envAssign = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
-
-// SplitCommand turns a command line into leading VAR=value assignments and
-// the program, like a shell alias: "CLAUDE_CONFIG_DIR=$HOME/.claude-alt claude".
-// $VARS and a leading ~ are expanded; quoting is not supported, and nothing
-// may follow the program.
-func SplitCommand(command string) (env []string, program string, err error) {
-	env, program, _, err = splitCommandLine(command, false)
-	return env, program, err
-}
-
-// splitCommandLine is SplitCommand, plus the arguments after the program
-// when withArgs (expanded the same way).
-func splitCommandLine(command string, withArgs bool) (env []string, program string, args []string, err error) {
-	for _, f := range strings.Fields(command) {
-		switch {
-		case program == "" && envAssign.MatchString(f):
-			k, v, _ := strings.Cut(f, "=")
-			env = append(env, k+"="+expandPath(v))
-		case program == "":
-			program = expandPath(f)
-		case withArgs:
-			args = append(args, expandPath(f))
-		default:
-			return nil, "", nil, fmt.Errorf("command %q: only NAME=value settings and one program are allowed, so remove %q", command, f)
-		}
-	}
-	if program == "" {
-		return nil, "", nil, errors.New("the command can't be empty")
-	}
-	return env, program, args, nil
-}
-
-func expandPath(s string) string {
-	s = os.ExpandEnv(s)
-	if s == "~" || strings.HasPrefix(s, "~/") {
-		home, _ := os.UserHomeDir()
-		s = home + s[1:]
-	}
-	return s
-}
-
-// Words that mark a tool as able to change something. Matched against the
-// lower-cased tool name.
-var writeWords = []string{
-	"send", "reply", "draft", "create", "update", "delete", "remove", "trash",
-	"label", "archive", "modify", "edit", "write", "post", "forward", "mark",
-	"move", "add", "set", "upload", "react", "schedule", "invite", "respond",
-}
-
-// checkReadOnlyTool is a guard, not a guarantee: it only allows MCP tools and
-// rejects names that look like they write. The prompt is read-only too.
-func checkReadOnlyTool(name string) error {
-	if !strings.HasPrefix(name, "mcp__") {
-		return fmt.Errorf("read tools: %q is not an MCP tool (must start with mcp__)", name)
-	}
-	if strings.ContainsAny(name, " ,()*") {
-		return fmt.Errorf("read tools: %q must be one exact tool name, no patterns", name)
-	}
-	// Only look at the tool part, not the server name ("mcp__<server>__<tool>").
-	tool := strings.ToLower(name[strings.LastIndex(name, "__")+2:])
-	for _, w := range writeWords {
-		if strings.Contains(tool, w) {
-			return fmt.Errorf("read tools: %q looks like it can modify data (%q); only read-only tools are allowed", name, w)
-		}
-	}
-	return nil
-}
-
-// checkDraftTool allows one exact MCP tool whose name says it makes drafts
-// and nothing else: no send, reply, delete, update and the like.
-func checkDraftTool(name string) error {
-	if !strings.HasPrefix(name, "mcp__") || strings.ContainsAny(name, " ,()*") {
-		return fmt.Errorf("draft tool: %q must be one exact MCP tool name (mcp__…)", name)
-	}
-	tool := strings.ToLower(name[strings.LastIndex(name, "__")+2:])
-	if !strings.Contains(tool, "draft") {
-		return fmt.Errorf("draft tool: %q is not a draft tool", name)
-	}
-	for _, w := range writeWords {
-		if w != "draft" && w != "create" && strings.Contains(tool, w) {
-			return fmt.Errorf("draft tool: %q looks like it can do more than create a draft (%q)", name, w)
-		}
-	}
-	return nil
-}
-
-// checkMarkReadTool allows one exact MCP tool that removes labels. The
-// guard also pins its input to one thread and the UNREAD label.
-func checkMarkReadTool(name string) error {
-	if !strings.HasPrefix(name, "mcp__") || strings.ContainsAny(name, " ,()*") {
-		return fmt.Errorf("mark-read tool: %q must be one exact MCP tool name (mcp__…)", name)
-	}
-	if tool := strings.ToLower(name[strings.LastIndex(name, "__")+2:]); !strings.HasPrefix(tool, "unlabel") {
-		return fmt.Errorf("mark-read tool: %q is not a tool that removes labels (unlabel_…)", name)
-	}
-	return nil
 }

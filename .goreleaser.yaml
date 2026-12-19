@@ -3,7 +3,17 @@
 version: 2
 
 builds:
-  - main: ./cmd/docket
+  - id: docket
+    main: ./cmd/docket
+    binary: docket
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags: ["-s -w"]
+    goos: [linux, darwin]
+    goarch: [amd64, arm64]
+  - id: docket-claude-mail
+    main: ./cmd/docket-claude-mail
+    binary: docket-claude-mail
     env: [CGO_ENABLED=0]
     flags: [-trimpath]
     ldflags: ["-s -w"]

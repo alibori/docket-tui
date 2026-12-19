@@ -39,8 +39,8 @@ func TestSaveRoundTrip(t *testing.T) {
 			"base_url": "https://x.atlassian.net", "email": "a@b.c", "jql": `project = "A\\B" AND x ~ "tab\there"`,
 			"hide_statuses": []string{"Listo", "Deployed in DEV"}, "status_order": []string{}, "api_token": "never-written"}},
 		{Name: "github", Type: "github", Values: sources.Settings{"orgs": []string{"acme", "o\"dd"}}},
-		{Name: "mail", Type: "claude-mail", Values: sources.Settings{"command": "/opt/my claude/bin/claude",
-			"allowed_tools": []string{"mcp__s__get_thread"}, "interval_minutes": 0, "someday": "kept"}},
+		{Name: "mail", Type: "imap", Values: sources.Settings{"server": "imap.example.com",
+			"interval_minutes": 0, "someday": "kept"}},
 	}}
 	if err := Save(path, want); err != nil {
 		t.Fatal(err)
@@ -65,7 +65,7 @@ func TestSaveRoundTrip(t *testing.T) {
 		!reflect.DeepEqual(j.Values.List("hide_statuses"), []string{"Listo", "Deployed in DEV"}) || j.Values["api_token"] != nil {
 		t.Errorf("jira: %+v", j)
 	}
-	if m.Values.Int("interval_minutes") != 0 || m.Values.Str("someday") != "kept" || m.Values.Str("draft_tool") != sources.DefaultDraftTool {
+	if m.Values.Int("interval_minutes") != 0 || m.Values.Str("someday") != "kept" || m.Values.Str("mailbox") != "INBOX" {
 		t.Errorf("mail: %+v", m)
 	}
 	if !reflect.DeepEqual(got.Sources[1].Values.List("orgs"), []string{"acme", "o\"dd"}) {
@@ -114,7 +114,7 @@ func TestInstances(t *testing.T) {
 		{Name: "gh", Type: "github", Label: "Mine", Values: sources.Settings{"orgs": []any{"acme OR x"}}},
 		{Name: "what", Type: "linear"},
 	}}
-	got, err := cfg.Instances(sources.Env{})
+	got, err := cfg.Instances()
 	if len(got) != 1 || got[0].Name != "ok-jira" || got[0].Label != "Jira" ||
 		!reflect.DeepEqual(got[0].HideStatuses, []string{"Done"}) || !reflect.DeepEqual(got[0].StatusOrder, []string{"To Do"}) {
 		t.Errorf("built: %+v", got)
@@ -205,9 +205,17 @@ func TestOnDemandCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srcs, err := cfg.Instances(sources.Env{})
+	srcs, err := cfg.Instances()
 	if err != nil || len(srcs) != 2 || !srcs[0].OnDemand || !srcs[0].Src.(sources.Command).Slow ||
 		srcs[1].OnDemand || srcs[1].Src.(sources.Command).Slow {
 		t.Errorf("built %+v, %v", srcs, err)
+	}
+}
+
+// The type docket had up to 0.4 is named with where it went.
+func TestClaudeMailMoved(t *testing.T) {
+	cfg := Config{Sources: []Source{{Name: "mail", Type: "claude-mail", Values: sources.Settings{}}}}
+	if _, err := cfg.Instances(); err == nil || !strings.Contains(err.Error(), "docket-claude-mail") {
+		t.Errorf("err = %v", err)
 	}
 }

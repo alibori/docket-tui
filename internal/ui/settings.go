@@ -245,10 +245,10 @@ func (m Model) saveSource() tea.Cmd {
 		cfg.Sources = append(cfg.Sources, src)
 	}
 	f.saving = true
-	path, env, build := m.opts.ConfigPath, m.opts.Env, m.opts.Sources
+	path, build := m.opts.ConfigPath, m.opts.Sources
 	// A job, so quitting waits for the keyring and config.toml to agree.
 	return m.job(func(context.Context) tea.Msg {
-		if _, err := src.Instance(env, secrets); err != nil {
+		if _, err := src.Instance(secrets); err != nil {
 			return settingsSavedMsg{err: err}
 		}
 		for k, v := range secrets {

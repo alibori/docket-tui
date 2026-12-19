@@ -230,7 +230,7 @@ func (s IMAP) Details(ctx context.Context, ref string) (Details, error) {
 			Fields: [][2]string{{"Subject", model.Clean(cmp.Or(oneLine(m.Envelope.Subject), "(no subject)"), false)}},
 			Comments: []Comment{{
 				Author: model.Clean(addresses(m.Envelope.From), false), When: m.InternalDate,
-				Text: clipRunes(model.Clean(text, true), maxBody), Unread: !slices.Contains(m.Flags, imap.FlagSeen),
+				Text: model.ClipRunes(model.Clean(text, true), maxBody), Unread: !slices.Contains(m.Flags, imap.FlagSeen),
 			}},
 			Total: 1,
 		}
@@ -366,7 +366,7 @@ var imapType = Type{
 		{Key: "interval_minutes", Label: "Check every (min)", Kind: Number, Default: "5",
 			Help: "Minutes between automatic checks, besides at start and on r. 0 = only then."},
 	},
-	New: func(s Settings, _ Env) (Source, error) {
+	New: func(s Settings) (Source, error) {
 		addr := s.Str("server")
 		if !strings.Contains(addr, ":") {
 			addr += ":993"

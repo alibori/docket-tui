@@ -1,8 +1,7 @@
 # docket — agent instructions
 
 docket is a terminal planner in Go: issues, code reviews and mail from
-configured sources (Jira, GitHub, mail through the `claude` CLI, any JSON
-command), shown by day, week and month. `README.md` is the user manual and
+configured sources (Jira, GitHub, IMAP mail, any JSON command), shown by day, week and month. `README.md` is the user manual and
 holds the **Design decisions**: read the ones that touch your change.
 
 Everything for agents lives in `.ai/`:
@@ -19,7 +18,7 @@ gitignored: link them to these locally. For Claude Code:
 | ------------------- | ----------------------------------------------------- |
 | `add-source-type`   | adding a built-in source type (Linear, GitLab, …)      |
 | `change-tui`        | keys, views, tabs, filters, popups, wording, colours   |
-| `change-claude-run` | anything in the `claude` CLI run: prompts, tools, guard |
+| `change-claude-run` | the `docket-claude-mail` add-on: prompts, tools, guard |
 | `ship-change`       | finishing any change: verify, document, commit         |
 
 @.ai/guidelines/stack.md

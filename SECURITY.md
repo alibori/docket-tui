@@ -13,7 +13,7 @@ Fixes go into the latest release only.
 
 docket runs on your machine with your tokens, and shows text written by
 other people. Everything a source returns (API JSON, a command's output,
-Claude's answer, an email) is treated as untrusted:
+an email) is treated as untrusted:
 
 - Text from outside is cleaned of control characters, terminal escape
   sequences and bidirectional overrides before it is stored or shown.
@@ -30,38 +30,41 @@ Claude's answer, an email) is treated as untrusted:
   (`D`). An `imap` source only ever sets the read flag of that one mail;
   everything else opens the mailbox read-only, always over verified TLS. Its
   `token_command` runs like a command source, and the token it prints is
-  never logged or shown. For `claude-mail` docket enforces it as below. For
+  never logged or shown. For
   a command source they are off until you name a program, and what that
   program does is yours to trust: docket can't check that it only drafts.
 
-## The Claude mail run
+docket itself runs no AI.
 
-The `claude-mail` source runs your `claude` CLI on your unread mail, with
+## The Claude mail add-on
+
+`docket-claude-mail`, a separate program you can plug in as a command
+source, runs your `claude` CLI on your unread mail, with
 your mail connector. That is a language model reading text that anyone can
-send you, so it is locked down in layers (see the README, "How the run is
-locked down"):
+send you, so it is locked down in layers (see its
+[README](cmd/docket-claude-mail/README.md)):
 
-1. Only your claude.ai subscription: API keys, tokens, other endpoints and
-   cloud providers are removed from its environment, refused by a check of
-   `claude auth status`, and the run is killed if it starts with any other
-   credential.
+1. Only your claude.ai subscription, unless you set `sign_in = "any"`: API
+   keys, tokens, other endpoints and cloud providers are removed from its
+   environment, refused by a check of `claude auth status`, and the run is
+   killed if it starts with any other credential.
 2. No built-in tools (`--tools ""`), `--permission-mode dontAsk`, and
    `--allowedTools` limited to what that run needs.
-3. A `PreToolUse` hook (`docket --guard`) blocks every other tool call,
-   whatever your own Claude settings allow, and blocks if it can't run at
+3. A `PreToolUse` hook (`docket-claude-mail --guard`) blocks every other
+   tool call, whatever your own Claude settings allow, and blocks if it can't run at
    all. Marking read is pinned to one thread and the `UNREAD` label.
-4. Tool names are checked when you save the source: read tools must not
+4. Tool names are checked before every run: read tools must not
    look like they write, the draft tool must only make drafts.
-5. docket checks what happened from the tool calls themselves, not from
+5. It checks what happened from the tool calls themselves, not from
    Claude's answer (exactly one draft, the thread as the tool returned it).
-6. Each run has a 3-minute timeout and its own process group, killed on
-   quit.
+6. Each run has a timeout just under 3 minutes and its own process group,
+   killed when docket stops the add-on (on quit, or when you close the mail).
 
 ### Known limits
 
 - **Drafts are written from untrusted mail.** An email can try to steer
   what Claude writes in a reply draft, or whom it addresses. A draft is
-  never sent by docket, and its recipients show in the item's details:
+  never sent by docket or the add-on, and its recipients show in the item's details:
   read both before you send it.
 - **Read tools are checked by name.** `allowed_tools` refuses names with
   words like send, delete or label, but a write tool with an innocent name

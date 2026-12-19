@@ -70,11 +70,11 @@ func (c Config) CheckName(name string) error {
 
 // Instances builds every source it can; the error says what is wrong with
 // the others, which are left out.
-func (c Config) Instances(env sources.Env) ([]sources.Instance, error) {
+func (c Config) Instances() ([]sources.Instance, error) {
 	var out []sources.Instance
 	var errs []error
 	for _, s := range c.Sources {
-		in, err := s.Instance(env, nil)
+		in, err := s.Instance(nil)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", s.Name, err))
 			continue
@@ -86,8 +86,11 @@ func (c Config) Instances(env sources.Env) ([]sources.Instance, error) {
 
 // Instance builds this source. Secrets come from typed (form values not
 // saved yet), else the environment, else the keyring.
-func (s Source) Instance(env sources.Env, typed map[string]string) (sources.Instance, error) {
+func (s Source) Instance(typed map[string]string) (sources.Instance, error) {
 	t, ok := sources.TypeNamed(s.Type)
+	if s.Type == "claude-mail" { // built in up to 0.4
+		return sources.Instance{}, errors.New("claude-mail is now a separate program, docket-claude-mail: see the changelog")
+	}
 	if !ok {
 		return sources.Instance{}, fmt.Errorf("unknown type %q", s.Type)
 	}
@@ -107,12 +110,12 @@ func (s Source) Instance(env sources.Env, typed map[string]string) (sources.Inst
 			return sources.Instance{}, fmt.Errorf("%s is required", f.Label)
 		}
 	}
-	src, err := t.New(set, env)
+	src, err := t.New(set)
 	if err != nil {
 		return sources.Instance{}, err
 	}
 	return sources.Instance{
-		Name: s.Name, Label: cmp.Or(s.Label, t.Label), Src: src, OnDemand: t.OnDemand || set.Bool("on_demand"),
+		Name: s.Name, Label: cmp.Or(s.Label, t.Label), Src: src, OnDemand: set.Bool("on_demand"),
 		Interval:     time.Duration(set.Int("interval_minutes")) * time.Minute,
 		HideStatuses: set.List("hide_statuses"), StatusOrder: set.List("status_order"),
 	}, nil

@@ -1,4 +1,4 @@
-package sources
+package claudemail
 
 import (
 	"context"
@@ -596,5 +596,19 @@ func TestGuardCommandFailsClosed(t *testing.T) {
 	var ee *exec.ExitError
 	if !errors.As(err, &ee) || ee.ExitCode() != 2 {
 		t.Errorf("missing guard binary: %v, want exit status 2", err)
+	}
+}
+
+// sign_in = "any" runs on an API key, and then leaves the variables alone.
+func TestClaudeAnyLogin(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "sk-mine")
+	c, dir := fakeClaude(t, `{"loggedIn":true,"authMethod":"api_key","apiProvider":"firstParty"}`,
+		`{"type":"system","subtype":"init","apiKeySource":"ANTHROPIC_API_KEY"}`, string(outer("[]", false)))
+	c.AnyLogin = true
+	if _, err := c.Fetch(context.Background(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if env := readFile(t, filepath.Join(dir, "env")); !strings.Contains(env, "API_KEY=sk-mine\n") {
+		t.Errorf("child env:\n%s", env)
 	}
 }

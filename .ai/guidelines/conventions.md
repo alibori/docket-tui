@@ -42,7 +42,7 @@
 - UI: drive `ui.New(...)` with `tea.KeyPressMsg` on demo data
   (`syncDemo`, `sources.DemoInstances()`), assert on
   `ansi.Strip(m.View().Content)`. `TestKeysAndViews` covers every key.
-- Claude run: tests use a fake `claude` script; never call the real CLI.
+- Claude add-on: tests use a fake `claude` script; never call the real CLI.
 - Concurrency-sensitive code gets a test that fails under `-race`
   (`make test` runs with `-race`).
 - One focused test per behaviour change; no per-function suites.

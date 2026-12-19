@@ -35,7 +35,7 @@ func example(t *testing.T, name, tool, fake string, set map[string]string) (Comm
 	for k, mode := range set {
 		s[k] = script + " " + mode
 	}
-	src, err := commandType.New(commandType.WithDefaults(s), Env{})
+	src, err := commandType.New(commandType.WithDefaults(s))
 	if err != nil {
 		t.Fatal(err)
 	}

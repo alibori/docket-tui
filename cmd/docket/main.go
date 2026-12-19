@@ -30,17 +30,12 @@ func main() {
 }
 
 func run() error {
-	guard := flag.String("guard", "", "internal: PreToolUse hook for the claude run; blocks tools not in this comma list")
-	guardPin := flag.String("guard-pin", "", "internal: with --guard, tool=JSON: that tool only with exactly these input values")
 	demo := flag.Bool("demo", false, "show made-up items from an in-memory cache")
 	printOnly := flag.Bool("print", false, "refresh the sources, print the items and exit (no TUI)")
 	withAll := flag.Bool("all", false, "with --print: also run on-demand sources (slow or costly ones, like mail)")
 	resetDismissed := flag.Bool("reset-dismissed", false, "show every item hidden with x again, then exit")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
-	if *guard != "" {
-		os.Exit(sources.Guard(*guard, *guardPin, os.Stdin, os.Stderr))
-	}
 	if *showVersion {
 		fmt.Println("docket", version())
 		return nil
@@ -69,12 +64,7 @@ func run() error {
 			return err // unparsable file: don't let the settings form overwrite it
 		}
 	}
-	exe, err := os.Executable()
-	if err != nil {
-		slog.Error("own binary, for the Claude tool guard", "err", err)
-	}
-	env := sources.Env{Exe: exe, StateDir: config.StateDir()}
-	opts := ui.Options{Config: cfg, ConfigPath: cfgPath, Env: env, Sources: buildSources(*demo, env)}
+	opts := ui.Options{Config: cfg, ConfigPath: cfgPath, Sources: buildSources(*demo)}
 	if opts.Theme, err = config.LoadTheme(config.Dir(), cfg.Theme); err != nil {
 		slog.Warn("theme", "err", err)
 		opts.Notice, opts.NoticeErr = err.Error()+". Using the built-in theme.", true
@@ -123,8 +113,7 @@ func run() error {
 		return printItems(st, srcs, *withAll)
 	}
 
-	// Quitting cancels ctx: a mail check (the claude process) or a Jira/GitHub
-	// request still running is stopped instead of carrying on after exit.
+	// Quitting cancels ctx: a program or request still running is stopped instead of carrying on after exit.
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	opts.Ctx, opts.Jobs = ctx, &sync.WaitGroup{}
@@ -165,12 +154,12 @@ func version() string {
 
 // buildSources returns a function building the configured sources; the
 // ones with problems are left out and named in its error.
-func buildSources(demo bool, env sources.Env) func(config.Config) ([]sources.Instance, error) {
+func buildSources(demo bool) func(config.Config) ([]sources.Instance, error) {
 	return func(cfg config.Config) ([]sources.Instance, error) {
 		if demo {
 			return sources.DemoInstances(), nil
 		}
-		return cfg.Instances(env)
+		return cfg.Instances()
 	}
 }
 

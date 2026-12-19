@@ -143,17 +143,16 @@ func TestKeysAndViews(t *testing.T) {
 }
 
 // settingsModel is a model whose sources are built from its config, like
-// docket's, with sh standing in for claude.
+// docket's.
 func settingsModel(t *testing.T) (tea.Model, string) {
 	keyring.MockInit()
 	t.Setenv("JIRA_API_TOKEN", "")
 	st, _ := store.Open(":memory:")
 	t.Cleanup(func() { st.Close() })
 	path := filepath.Join(t.TempDir(), "config.toml")
-	env := sources.Env{Exe: "/bin/sh", StateDir: t.TempDir()}
 	cfg := config.Config{Sources: []config.Source{{Name: "github", Type: "github", Values: sources.Settings{}}}}
-	m := New(Options{Store: st, Config: cfg, ConfigPath: path, Env: env,
-		Sources: func(c config.Config) ([]sources.Instance, error) { return c.Instances(env) }})
+	m := New(Options{Store: st, Config: cfg, ConfigPath: path,
+		Sources: func(c config.Config) ([]sources.Instance, error) { return c.Instances() }})
 	var tm tea.Model = m
 	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	return tm, path
@@ -223,7 +222,7 @@ func TestSettingsForm(t *testing.T) {
 		t.Fatalf("list:\n%s", s)
 	}
 	typ("a")
-	if s := screen(); !strings.Contains(s, "What kind of source?") || !strings.Contains(s, "claude-mail") {
+	if s := screen(); !strings.Contains(s, "What kind of source?") || !strings.Contains(s, "imap") {
 		t.Fatalf("types:\n%s", s)
 	}
 	press(tea.KeyEnter, 0) // Jira, the first type
@@ -443,18 +442,17 @@ func TestMailIntervalSetting(t *testing.T) {
 	key("a")
 	press(tea.KeyDown, 0)
 	press(tea.KeyDown, 0)
-	press(tea.KeyDown, 0)
-	press(tea.KeyEnter, 0)  // claude-mail
-	press('u', tea.ModCtrl) // the name field: "claude-mail" becomes "mail"
+	press(tea.KeyEnter, 0)  // imap
+	press('u', tea.ModCtrl) // the name field: "imap" becomes "mail"
 	m, _ = m.Update(tea.PasteMsg{Content: "mail"})
 	f := m.(Model).settings
-	for f.fields[f.focus].Key != "command" {
+	for f.fields[f.focus].Key != "server" {
 		press(tea.KeyTab, 0)
 	}
-	press('u', tea.ModCtrl)
-	m, _ = m.Update(tea.PasteMsg{Content: "sh"}) // exists on every PATH
-	press(tea.KeyTab, 0)
-	m, _ = m.Update(tea.PasteMsg{Content: "mcp__claude_ai_Gmail__get_thread"})
+	for _, v := range []string{"imap.example.com", "ana", "app-password"} {
+		m, _ = m.Update(tea.PasteMsg{Content: v})
+		press(tea.KeyTab, 0)
+	}
 
 	if err := set("15"); err != "" || every() != 15*time.Minute {
 		t.Fatalf("15: err=%q got %v", err, every())
@@ -467,8 +465,8 @@ func TestMailIntervalSetting(t *testing.T) {
 	if _, cmd := m.Update(tickMsg{gen: gen - 1, name: "mail"}); cmd != nil {
 		t.Error("stale tick acted")
 	}
-	if err := set(""); err != "" || every() != 30*time.Minute {
-		t.Fatalf("empty: err=%q got %v, want 30m", err, every())
+	if err := set(""); err != "" || every() != 5*time.Minute {
+		t.Fatalf("empty: err=%q got %v, want 5m", err, every())
 	}
 	if err := set("0"); err != "" || every() != 0 {
 		t.Fatalf("0: err=%q got %v", err, every())
@@ -717,7 +715,7 @@ esac
 	}
 	cfg := config.Config{Sources: []config.Source{{Name: "chat", Type: "command", Values: sources.Settings{
 		"command": script + " list", "details_command": script + " details", "mark_read_command": script + " read"}}}}
-	srcs, err := cfg.Instances(sources.Env{})
+	srcs, err := cfg.Instances()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -835,7 +833,7 @@ func TestDraftReply(t *testing.T) {
 	if s := screen(); !strings.Contains(s, "drafting 1 reply") || !strings.Contains(s, "drafting…") {
 		t.Fatalf("while drafting:\n%s", s)
 	}
-	// q while Claude drafts asks first: quitting would stop the run.
+	// q while a reply is drafted asks first: quitting would stop the run.
 	draft := pending
 	if _, cmd := m.Update(tea.KeyPressMsg{Text: "q", Code: 'q'}); cmd != nil {
 		t.Fatal("q quit while drafting")
@@ -864,7 +862,7 @@ func TestReadMailAndMarkRead(t *testing.T) {
 	var m tea.Model = New(Options{Store: st, Config: config.Config{},
 		Sources: func(config.Config) ([]sources.Instance, error) {
 			srcs := sources.DemoInstances()
-			srcs[2].OnDemand = true // like claude-mail
+			srcs[2].OnDemand = true // like an AI command
 			return srcs, nil
 		}})
 	do := func(msg tea.Msg) {
@@ -915,7 +913,7 @@ func TestReadMailAndMarkRead(t *testing.T) {
 		t.Fatalf("expanded thread:\n%s", s)
 	}
 	// I marks it read; the popup stays open on the next mail, which waits
-	// for enter, since reading it takes a Claude run.
+	// for enter, since reading it takes a slow run.
 	do(tea.KeyPressMsg{Text: "I", Code: 'I'})
 	if s := screen(); !strings.Contains(s, "Marked “Reply to Marta about the Q1 estimate” as read.") ||
 		!strings.Contains(s, "From      Legal") || !strings.Contains(s, "Press enter to read the whole message.") {
@@ -1112,5 +1110,25 @@ func TestMonthShortTerminal(t *testing.T) {
 	}
 	if !has("24", "30") || !has("31", " 6") {
 		t.Errorf("last weeks missing:\n%s", strings.Join(lines, "\n"))
+	}
+}
+
+// A mail without a ref has no thread to ask for: its source isn't run.
+func TestNoRefNoThread(t *testing.T) {
+	st, _ := store.Open(":memory:")
+	defer st.Close()
+	m := New(Options{Store: st, Sources: func(config.Config) ([]sources.Instance, error) { return sources.DemoInstances(), nil }})
+	var mail string
+	for _, in := range m.srcs {
+		if in.Label == "Mail" {
+			mail = in.Name
+		}
+	}
+	it := model.Item{ID: mail + ":1", Source: mail, Kind: model.KindMessage}
+	if m.loadDetails(it) != nil {
+		t.Error("asked for a thread without a ref")
+	}
+	if it.Ref = "t1"; m.loadDetails(it) == nil {
+		t.Error("did not load a thread with a ref")
 	}
 }

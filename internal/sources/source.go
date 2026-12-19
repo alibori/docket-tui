@@ -1,6 +1,5 @@
 // Package sources fetches items from the source types docket knows: Jira,
-// GitHub, mail over IMAP or through the claude CLI, and any program printing
-// JSON.
+// GitHub, mail over IMAP, and any program printing JSON.
 package sources
 
 import (
@@ -22,7 +21,7 @@ type Instance struct {
 	Name  string // unique, e.g. "jira" or "work-mail"
 	Label string // shown next to its items, e.g. "Jira"
 	Src   Source
-	// OnDemand sources (slow or costly, like a Claude run) refresh only on R
+	// OnDemand sources (slow or costly, like an AI run) refresh only on R
 	// and every Interval; the others also at start and on r.
 	OnDemand bool
 	Interval time.Duration // automatic refresh; 0 = none
@@ -52,6 +51,22 @@ type Comment struct {
 type Detailer interface {
 	Details(ctx context.Context, id string) (Details, error)
 }
+
+// Draft is a reply saved as a draft at the source.
+type Draft struct{ To, Body string }
+
+// Drafter is implemented by sources that can draft a reply to an item.
+type Drafter interface {
+	Draft(ctx context.Context, ref, instructions string) (Draft, error)
+}
+
+// MailActor is implemented by sources that can mark a mail thread read.
+type MailActor interface {
+	MarkRead(ctx context.Context, ref string) error
+}
+
+// maxBody caps one message's or description's text.
+const maxBody = 20000
 
 // DetailerOf is src as a Detailer, if it can fetch items in full. Use these
 // rather than a type assertion: a command source always has the methods,

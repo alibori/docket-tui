@@ -17,7 +17,7 @@ go run ./cmd/docket --print --demo   # demo items without the TUI
 ```
 
 Tests never touch real services: HTTP sources use `httptest` with fixtures
-in `internal/sources/testdata`, the Claude run uses a fake `claude` script,
+in `internal/sources/testdata`, the Claude add-on uses a fake `claude` script,
 and the cache is `:memory:`. Keep it that way, and keep real names, emails
 and ids out of fixtures.
 
@@ -36,7 +36,7 @@ Some things that surprise people:
   work run as background jobs.
 - A new source type is one registry entry (`internal/sources/registry.go`);
   for a one-off integration a `command` source is usually enough.
-- Changes to the Claude mail run are security-sensitive; each layer in
+- Changes to the Claude mail add-on (`internal/claudemail`) are security-sensitive; each layer in
   [SECURITY.md](SECURITY.md) has a test that must keep failing without it.
 
 ## Sending a change

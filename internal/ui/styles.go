@@ -92,7 +92,7 @@ func (s styles) src(source string) lipgloss.Style {
 }
 
 // marker is the per-item glyph: a source-coloured dot, or ✦ for items
-// inferred by Claude.
+// inferred by an AI.
 func (s styles) marker(it model.Item) string {
 	if it.Inferred {
 		return s.src(it.Source).Render("✦")

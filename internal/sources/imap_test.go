@@ -264,7 +264,7 @@ func TestIMAPType(t *testing.T) {
 		{Settings{"token_command": "no-such-program-docket"}, false},
 	} {
 		c.set["server"], c.set["username"] = "imap.example.com", "a"
-		if _, err := imapType.New(imapType.WithDefaults(c.set), Env{}); (err == nil) != c.ok {
+		if _, err := imapType.New(imapType.WithDefaults(c.set)); (err == nil) != c.ok {
 			t.Errorf("%v: %v", c.set, err)
 		}
 	}
@@ -273,7 +273,7 @@ func TestIMAPType(t *testing.T) {
 		"imap.example.com:143":     "imap.example.com:143",
 		"https://imap.example.com": "", "imap.example.com:mail": "", "imap example": "", ":993": "", "x:0": "",
 	} {
-		src, err := imapType.New(imapType.WithDefaults(Settings{"server": server, "username": "a", "password": "b"}), Env{})
+		src, err := imapType.New(imapType.WithDefaults(Settings{"server": server, "username": "a", "password": "b"}))
 		if (err == nil) != (want != "") {
 			t.Errorf("%q: %v", server, err)
 			continue

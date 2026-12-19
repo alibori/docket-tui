@@ -5,6 +5,18 @@ before 1.0, a minor version may change behaviour.
 
 ## Unreleased
 
+### Moved out
+- **The `claude-mail` source type is now a separate program,
+  `docket-claude-mail`**, plugged in as a command source, so docket itself
+  runs no AI. It is in the same downloads and works as before; new is
+  `sign_in = "any"`, for API keys and other sign-ins. To move yours:
+  1. Run `docket-claude-mail init` and copy your `command`, `allowed_tools`,
+     `draft_tool` and `mark_read_tool` from `config.toml` to the file it
+     writes.
+  2. In `config.toml`, keep the source's name (it keeps what you dismissed)
+     and replace its settings with the ones in the
+     [add-on's README](cmd/docket-claude-mail/README.md#set-up).
+
 ### Added
 - `imap` sources: unread mail from any IMAP server, without AI, with
   an app password or OAuth (`token_command`).
@@ -12,10 +24,14 @@ before 1.0, a minor version may change behaviour.
   reply, with `details_command`, `mark_read_command` and `draft_command`.
 - Command sources can be `on_demand` (slow or costly programs, such as an
   AI) and mark items as read by AI (`inferred`).
+- Command source items can have a `ref`: what the commands get instead of
+  their `id`.
 - `examples/` has command source adapters for GitLab and Linear.
 - The settings form scrolls when it has more fields than the window has rows.
 
 ### Changed
+- A command source's program that must stop gets SIGTERM, and is killed only
+  if it is still running 2 seconds later.
 - The footer offers `D` and `I` only for sources that can draft or mark read.
 - A first run starts without sources instead of with GitHub; existing
   configs are not touched.
