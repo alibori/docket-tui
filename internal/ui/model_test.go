@@ -70,7 +70,7 @@ func TestKeysAndViews(t *testing.T) {
 
 	expect("Overdue", "Due today", "No due date", "Fix login redirect loop", "synced just now")
 	// Undated backlog stays in its tab; the day only counts it.
-	expect("1 more without a due date: Issues (press 2)", "! 16 Dec") // overdue: not by colour alone
+	expect("1 more without a due date: Issues (press 2)", "! "+time.Now().AddDate(0, 0, -2).Format("2 Jan")) // overdue: not by colour alone
 	if strings.Contains(screen(), "Upgrade the web framework") {
 		t.Fatal("undated backlog issue in today's Day view")
 	}
@@ -87,7 +87,8 @@ func TestKeysAndViews(t *testing.T) {
 	expect("1 of 6")
 
 	key("w")
-	expect("← →  week", "Mon 14 Dec", "Sun 20 Dec")
+	monday := model.StartOfWeek(time.Now())
+	expect("← →  week", monday.Format("Mon 2 Jan"), monday.AddDate(0, 0, 6).Format("Mon 2 Jan"))
 	key("j")
 	key("enter")
 	expect("esc  close")
