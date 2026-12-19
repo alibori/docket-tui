@@ -21,7 +21,16 @@ a settings form, `Details` on `enter`, or actions. If unsure, ask the user.
   `jira_details.go`) or `github.go` (client lib, concurrency limit).
 - `internal/model/item.go`: kinds, stages, priority meaning.
 
-## 2. Implement `internal/sources/<name>.go`
+## 2. Failing tests first: `internal/sources/<name>_test.go`
+
+- `httptest.Server` serving `testdata/<name>/<path with / → _>.json`
+  (copy `fakeGitHub`). Use real, trimmed API responses; fake names only
+  (`acme`, `PROJ-1`), never real data.
+- One `Test<Name>Fetch` checking id, kind, status, priority, due per item;
+  one for errors (401, bad JSON). A case in `registry_test.go` for `New`'s
+  validation.
+
+## 3. Implement `internal/sources/<name>.go`
 
 - A struct with what `New` builds, and
   `Fetch(ctx, since) ([]model.Item, error)` returning the **full current
@@ -37,7 +46,7 @@ a settings form, `Details` on `enter`, or actions. If unsure, ask the user.
 - Optional: implement `Detailer` for `enter`. Lazy one-time setup shared by
   `Fetch` and `Details` must be safe under `-race` (see `Jira.setup`).
 
-## 3. Register it in `registry.go`
+## 4. Register it in `registry.go`
 
 - A `var <name>Type = Type{Name, Label, About, Fields, New}`; append to
   `Types` in the order the form should offer it.
@@ -49,15 +58,6 @@ a settings form, `Details` on `enter`, or actions. If unsure, ask the user.
 - `OnDemand: true` only if a run is slow or costs money.
 - Nothing in `config` or `ui` should need changing. If it seems to, stop and
   ask: the registry is meant to be the only place.
-
-## 4. Test `internal/sources/<name>_test.go`
-
-- `httptest.Server` serving `testdata/<name>/<path with / → _>.json`
-  (copy `fakeGitHub`). Use real, trimmed API responses; fake names only
-  (`acme`, `PROJ-1`), never real data.
-- One `Test<Name>Fetch` checking id, kind, status, priority, due per item;
-  one for errors (401, bad JSON). A case in `registry_test.go` for `New`'s
-  validation.
 
 ## 5. Document and ship
 

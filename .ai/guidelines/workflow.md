@@ -1,22 +1,34 @@
 # Workflow
 
-1. **Understand.** Read the code the change touches end to end and the
-   README design decisions about it. For a bug, find the root cause and grep
-   every caller of the function you'll change: fix it once where they meet.
-2. **Ask, don't assume.** If a choice changes behaviour the user sees, or
-   the request conflicts with a design decision or invariant, ask first.
-   Push back on changes that seem wrong.
-3. **Pick the skill** from `AGENTS.md` if one matches, and follow it.
-4. **Change only what's needed.** No drive-by refactors; propose them.
-5. **Verify** (skill `ship-change`): `go build ./...`, `make test`,
-   `make lint`; for UI changes also look at `make demo` or the
-   `TestKeysAndViews` screen output.
-6. **Document in the same change.** User-visible behaviour → README (keys,
-   config, flags, troubleshooting). A choice someone could reasonably undo →
-   a bullet in README **Design decisions** saying why.
-7. **Commit only when asked.** The maintainer commits on `main`; anyone
-   else works on a branch of their fork and opens a pull request
-   (CONTRIBUTING.md). Never push unless asked.
+Every change goes plan → OK → failing test → code → passing test → handoff.
+
+1. **Plan.** Read the code the change touches end to end, the guidelines,
+   the matching skill from `AGENTS.md` and the README design decisions about
+   it. For a bug, find the root cause and grep every caller of the function
+   you'll change: fix it once where they meet. Then show a short plan: what
+   changes, which files, which tests, open questions. Push back on changes
+   that seem wrong or conflict with a design decision or invariant.
+   **Edit nothing until the user says OK.**
+2. **Failing test.** Write the tests first and run them. They must fail
+   because the behaviour is missing: if the code doesn't compile yet, add a
+   stub so that the assertion is what fails. A new test that already passes
+   means the test or the plan is wrong.
+3. **Implement.** The least code that makes them pass. No drive-by
+   refactors; propose them. Never weaken a test to get it to pass. If the
+   plan turns out wrong, stop and ask again.
+4. **Passing test.** Run the new tests, then follow skill `ship-change`:
+   full tests, lint, diff review, and docs in the same change.
+5. **Handoff.** As simple as the change allows: what changed, test results,
+   anything not checked or left for the user. Then ask: **OK**,
+   **OK & commit**, or **other** (what to change).
+
+Exceptions: docs, formatting and pure refactors have no new behaviour, so
+they skip step 2 (for a refactor the existing tests pass before and after).
+Typo-size edits also skip the plan.
+
+**Commit only when asked**; "OK & commit" is asking. The maintainer commits
+on `main`; anyone else works on a branch of their fork and opens a pull
+request (CONTRIBUTING.md). Never push unless asked.
 
 ## Commits
 

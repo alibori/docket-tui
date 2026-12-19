@@ -10,6 +10,9 @@ Everything for agents lives in `.ai/`:
 - `.ai/skills/`: step-by-step workflows for recurring tasks. Use the
   matching one before you start.
 
+Every change goes plan → user's OK → failing test → code → passing test →
+handoff: see `.ai/guidelines/workflow.md`.
+
 Agent-specific files (`CLAUDE.md`, `.claude/`, `.cursor/`, …) are
 gitignored: link them to these locally. For Claude Code:
 `ln -s AGENTS.md CLAUDE.md && mkdir -p .claude && ln -s ../.ai/skills .claude/skills`
@@ -19,7 +22,7 @@ gitignored: link them to these locally. For Claude Code:
 | `add-source-type`   | adding a built-in source type (Linear, GitLab, …)      |
 | `change-tui`        | keys, views, tabs, filters, popups, wording, colours   |
 | `change-claude-run` | the `docket-claude-mail` add-on: prompts, tools, guard |
-| `ship-change`       | finishing any change: verify, document, commit         |
+| `ship-change`       | finishing any change: verify, document, hand off       |
 
 @.ai/guidelines/stack.md
 @.ai/guidelines/architecture.md

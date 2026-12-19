@@ -18,8 +18,9 @@ make lint            # golangci-lint v2
   claim it passed.
 - A failing test you didn't touch: report it with its output, don't
   "fix" it by weakening the assertion.
-- Behaviour change without a test that would catch its regression: add one
-  (see guidelines/conventions.md → Tests).
+- The tests written before the code (guidelines/workflow.md) now pass. If a
+  behaviour change still has none, add one and check that it fails without
+  the change.
 - UI change: run `go run ./cmd/docket --print --demo` for data, and ask the
   user to check `make demo` when the look matters.
 
@@ -42,7 +43,13 @@ make lint            # golangci-lint v2
 - `.ai/` itself: if you changed an invariant, a package's role, or a
   workflow a skill describes, update that file in the same commit.
 
-## 4. Commit (only when asked)
+## 4. Hand off
+
+As simple as the change allows: what changed, test results, anything not
+checked or left for the user. Then ask: **OK**, **OK & commit**, or
+**other** (what to change).
+
+## 5. Commit (only when asked)
 
 - The maintainer commits on `main`; contributors on a branch for a pull
   request (see guidelines/workflow.md). Never push unless asked.
@@ -51,7 +58,3 @@ make lint            # golangci-lint v2
   Match the style of `git log`.
 - Stage specific files, not `git add -A`; never commit `config.toml`,
   `*.db`, `.env*` or `bin/`.
-
-## 5. Report
-
-What changed, what was verified (and what wasn't), anything left for later.

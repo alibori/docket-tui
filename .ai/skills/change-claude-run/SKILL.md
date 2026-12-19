@@ -41,7 +41,16 @@ reason; **removing or weakening one needs the user's explicit OK.**
 7. `runTimeout`, under docket's 3 min; own process group, killed when docket
    sends SIGTERM.
 
-## 3. Making the change
+## 3. Failing test first
+
+- Use `fakeClaude(t, auth, events...)`: a shell stand-in for `claude`
+  emitting stream-json events. Never run the real CLI in tests.
+- Any change to a layer above needs a test that fails without it (see
+  `TestClaudeRefusesNonSubscription`, `TestClaudeKilledOnAPICredential`,
+  `TestGuard`, `TestGuardPin`, `TestClaudeRefusesWithoutGuard`), and
+  `TestAsCommandSource` runs the built add-on through docket's source.
+
+## 4. Making the change
 
 - Prompts are `const`s with `%[n]s` verbs: keep the verb comments in sync.
 - Model choice: Haiku for reading/listing, Sonnet for drafting; changing it
@@ -52,13 +61,4 @@ reason; **removing or weakening one needs the user's explicit OK.**
   into the command protocol, documented for everyone.
 - New action key? Also implement it in `Demo` so `--demo` can show it, and
   follow `change-tui`.
-
-## 4. Test
-
-- Use `fakeClaude(t, auth, events...)`: a shell stand-in for `claude`
-  emitting stream-json events. Never run the real CLI in tests.
-- Any change to a layer above needs a test that fails without it (see
-  `TestClaudeRefusesNonSubscription`, `TestClaudeKilledOnAPICredential`,
-  `TestGuard`, `TestGuardPin`, `TestClaudeRefusesWithoutGuard`), and
-  `TestAsCommandSource` runs the built add-on through docket's source.
 - Then `ship-change`, and say in the commit body what the security impact is.

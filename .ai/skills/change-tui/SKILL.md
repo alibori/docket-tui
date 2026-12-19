@@ -16,7 +16,16 @@ description: Change docket's terminal UI (Bubble Tea v2) - keys, tabs, Day/Week/
 - README sections **Keys** and **Design decisions** (Layout, Filters, Tabs,
   Colours).
 
-## 2. Rules
+## 2. Failing test first
+
+- Extend the closest test in `internal/ui/model_test.go`
+  (`TestKeysAndViews` for keys, `TestPresets`, `TestDetailsPopup`,
+  `TestSettingsForm`, …): build with `store.Open(":memory:")` + `syncDemo`,
+  send `tea.KeyPressMsg`, assert on `ansi.Strip(m.View().Content)`.
+- Messages returned as `tea.Cmd` aren't run by `send`; call the cmd and
+  feed its message back when the test needs the result.
+
+## 3. Change it: rules
 
 - **No blocking work in `Update` or `View`.** Network, keyring,
   `exec.LookPath`, store writes that may wait: wrap in `m.job(func(ctx)
@@ -36,15 +45,6 @@ description: Change docket's terminal UI (Bubble Tea v2) - keys, tabs, Day/Week/
   (see guidelines/conventions.md).
 - Filters are fixed presets per tab in `tabPresets`; match on shared
   constants (e.g. `sources.StatusDraft`), not on literal text.
-
-## 3. Test
-
-- Extend the closest test in `internal/ui/model_test.go`
-  (`TestKeysAndViews` for keys, `TestPresets`, `TestDetailsPopup`,
-  `TestSettingsForm`, …): build with `store.Open(":memory:")` + `syncDemo`,
-  send `tea.KeyPressMsg`, assert on `ansi.Strip(m.View().Content)`.
-- Messages returned as `tea.Cmd` aren't run by `send`; call the cmd and
-  feed its message back when the test needs the result.
 
 ## 4. Look at it
 
