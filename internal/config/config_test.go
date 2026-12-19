@@ -12,20 +12,20 @@ import (
 	"github.com/alibori/docket-tui/internal/sources"
 )
 
-func TestLoadCreatesDefaults(t *testing.T) {
+func TestLoadCreatesConfig(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "docket", "config.toml")
 	cfg, created, err := Load(path)
 	if err != nil || !created {
 		t.Fatalf("created=%v err=%v", created, err)
 	}
-	if len(cfg.Sources) != 1 || cfg.Sources[0].Name != "github" || cfg.Sources[0].Type != "github" {
-		t.Errorf("defaults: %+v", cfg)
+	if len(cfg.Sources) != 0 {
+		t.Errorf("a new config has sources: %+v", cfg)
 	}
 	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
 		t.Errorf("perm %v, want 0600", fi.Mode().Perm())
 	}
 	again, created, err := Load(path)
-	if created || err != nil || len(again.Sources) != 1 || again.Sources[0].Name != "github" {
+	if created || err != nil || len(again.Sources) != 0 {
 		t.Errorf("second load: %+v created=%v err=%v", again, created, err)
 	}
 }
@@ -140,7 +140,7 @@ func TestCheckName(t *testing.T) {
 
 func TestThemeRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
-	if err := Save(path, Config{Theme: "mine", Sources: Defaults().Sources}); err != nil {
+	if err := Save(path, Config{Theme: "mine", Sources: []Source{{Name: "github", Type: "github", Values: sources.Settings{}}}}); err != nil {
 		t.Fatal(err)
 	}
 	got, _, err := Load(path)

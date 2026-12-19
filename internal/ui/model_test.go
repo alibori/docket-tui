@@ -32,7 +32,7 @@ func TestKeysAndViews(t *testing.T) {
 	defer st.Close()
 	syncDemo(t, st)
 
-	var m tea.Model = New(Options{Store: st, Config: config.Defaults(), Sources: func(config.Config) ([]sources.Instance, error) { return sources.DemoInstances(), nil }})
+	var m tea.Model = New(Options{Store: st, Config: config.Config{}, Sources: func(config.Config) ([]sources.Instance, error) { return sources.DemoInstances(), nil }})
 	send := func(msg tea.Msg) {
 		t.Helper()
 		var cmd tea.Cmd
@@ -151,7 +151,8 @@ func settingsModel(t *testing.T) (tea.Model, string) {
 	t.Cleanup(func() { st.Close() })
 	path := filepath.Join(t.TempDir(), "config.toml")
 	env := sources.Env{Exe: "/bin/sh", StateDir: t.TempDir()}
-	m := New(Options{Store: st, Config: config.Defaults(), ConfigPath: path, Env: env,
+	cfg := config.Config{Sources: []config.Source{{Name: "github", Type: "github", Values: sources.Settings{}}}}
+	m := New(Options{Store: st, Config: cfg, ConfigPath: path, Env: env,
 		Sources: func(c config.Config) ([]sources.Instance, error) { return c.Instances(env) }})
 	var tm tea.Model = m
 	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
@@ -289,7 +290,7 @@ func TestDismissUndoAndEmptyStates(t *testing.T) {
 	st, _ := store.Open(":memory:")
 	defer st.Close()
 	syncDemo(t, st)
-	var m tea.Model = New(Options{Store: st, Config: config.Defaults(),
+	var m tea.Model = New(Options{Store: st, Config: config.Config{},
 		Sources: func(config.Config) ([]sources.Instance, error) { return sources.DemoInstances(), nil }})
 	// do feeds msg and then follows the returned commands, like the runtime.
 	do := func(msg tea.Msg) {
@@ -353,7 +354,7 @@ func TestDetailsPopup(t *testing.T) {
 	st, _ := store.Open(":memory:")
 	defer st.Close()
 	syncDemo(t, st)
-	var m tea.Model = New(Options{Store: st, Config: config.Defaults(),
+	var m tea.Model = New(Options{Store: st, Config: config.Config{},
 		Sources: func(config.Config) ([]sources.Instance, error) { return sources.DemoInstances(), nil }})
 	do := func(msg tea.Msg) { // follows the commands: load → peek → details
 		var cmd tea.Cmd
@@ -485,7 +486,7 @@ func TestPresets(t *testing.T) {
 	st, _ := store.Open(":memory:")
 	defer st.Close()
 	syncDemo(t, st)
-	var m tea.Model = New(Options{Store: st, Config: config.Defaults(),
+	var m tea.Model = New(Options{Store: st, Config: config.Config{},
 		Sources: func(config.Config) ([]sources.Instance, error) { return sources.DemoInstances(), nil }})
 	key := func(k string) {
 		var msg tea.KeyPressMsg
@@ -587,7 +588,7 @@ func TestPresets(t *testing.T) {
 	if save == nil || save() != nil {
 		t.Fatal("filters not saved")
 	}
-	next := New(Options{Store: st, Config: config.Defaults(),
+	next := New(Options{Store: st, Config: config.Config{},
 		Sources: func(config.Config) ([]sources.Instance, error) { return sources.DemoInstances(), nil }})
 	if got := next.presetOn[tabAgenda]; !slices.Equal(got, m.(Model).presetOn[tabAgenda]) || got[0] {
 		t.Errorf("Agenda filters after restart = %v, want %v", got, m.(Model).presetOn[tabAgenda])
@@ -601,7 +602,7 @@ func TestSourceTabs(t *testing.T) {
 	st, _ := store.Open(":memory:")
 	defer st.Close()
 	syncDemo(t, st)
-	var m tea.Model = New(Options{Store: st, Config: config.Defaults(),
+	var m tea.Model = New(Options{Store: st, Config: config.Config{},
 		Sources: func(config.Config) ([]sources.Instance, error) { return sources.DemoInstances(), nil }})
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
 	m, _ = m.Update(m.(Model).load())
@@ -670,11 +671,23 @@ func TestJiraStatusOrder(t *testing.T) {
 	}
 }
 
+// Without sources (a first run) the Agenda says how to add one, and
+// nothing about refreshing.
+func TestNoSources(t *testing.T) {
+	st, _ := store.Open(":memory:")
+	defer st.Close()
+	var m tea.Model = New(Options{Store: st, Sources: func(config.Config) ([]sources.Instance, error) { return nil, nil }})
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	if s := ansi.Strip(m.View().Content); !strings.Contains(s, "Press  s  to add one.") || strings.Contains(s, "to refresh,") {
+		t.Errorf("first screen:\n%s", s)
+	}
+}
+
 func TestLogo(t *testing.T) {
 	st, _ := store.Open(":memory:")
 	defer st.Close()
 	newModel := func(h int, proto tea.ImageProtocol) tea.Model {
-		var m tea.Model = New(Options{Store: st, Config: config.Defaults(), Sources: func(config.Config) ([]sources.Instance, error) { return nil, nil }})
+		var m tea.Model = New(Options{Store: st, Config: config.Config{}, Sources: func(config.Config) ([]sources.Instance, error) { return nil, nil }})
 		m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: h})
 		if proto != tea.ImageProtocolAuto {
 			m, _ = m.Update(tea.ImageSupportMsg{Protocol: proto, CellWidth: 10, CellHeight: 20})
@@ -725,7 +738,7 @@ func TestDraftReply(t *testing.T) {
 	st, _ := store.Open(":memory:")
 	defer st.Close()
 	syncDemo(t, st)
-	var m tea.Model = New(Options{Store: st, Config: config.Defaults(),
+	var m tea.Model = New(Options{Store: st, Config: config.Config{},
 		Sources: func(config.Config) ([]sources.Instance, error) { return sources.DemoInstances(), nil }})
 	var pending tea.Cmd
 	do := func(msg tea.Msg) { m, pending = m.Update(msg) }
@@ -740,7 +753,7 @@ func TestDraftReply(t *testing.T) {
 	}
 	k("4")
 	k("D")
-	if !strings.Contains(screen(), "Reply instructions for Claude") {
+	if !strings.Contains(screen(), "Reply instructions") {
 		t.Fatalf("no prompt:\n%s", screen())
 	}
 	do(tea.KeyPressMsg{Code: tea.KeyEscape})
@@ -781,7 +794,7 @@ func TestReadMailAndMarkRead(t *testing.T) {
 	st, _ := store.Open(":memory:")
 	defer st.Close()
 	syncDemo(t, st)
-	var m tea.Model = New(Options{Store: st, Config: config.Defaults(),
+	var m tea.Model = New(Options{Store: st, Config: config.Config{},
 		Sources: func(config.Config) ([]sources.Instance, error) {
 			srcs := sources.DemoInstances()
 			srcs[2].OnDemand = true // like claude-mail
@@ -869,7 +882,7 @@ func TestTwoSourcesOneTab(t *testing.T) {
 	for _, in := range srcs {
 		refresh.Run(context.Background(), st, in)
 	}
-	var m tea.Model = New(Options{Store: st, Config: config.Defaults(), Sources: func(config.Config) ([]sources.Instance, error) { return srcs, nil }})
+	var m tea.Model = New(Options{Store: st, Config: config.Config{}, Sources: func(config.Config) ([]sources.Instance, error) { return srcs, nil }})
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 140, Height: 60})
 	m, _ = m.Update(m.(Model).load())
 	m, _ = m.Update(tea.KeyPressMsg{Text: "2", Code: '2'})
@@ -901,7 +914,7 @@ func TestNarrowPopups(t *testing.T) {
 	st, _ := store.Open(":memory:")
 	defer st.Close()
 	syncDemo(t, st)
-	var m tea.Model = New(Options{Store: st, Config: config.Defaults(),
+	var m tea.Model = New(Options{Store: st, Config: config.Config{},
 		Sources: func(config.Config) ([]sources.Instance, error) { return sources.DemoInstances(), nil }})
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	m, _ = m.Update(m.(Model).load())
@@ -941,7 +954,7 @@ func TestDismissedPopup(t *testing.T) {
 	st, _ := store.Open(":memory:")
 	defer st.Close()
 	syncDemo(t, st)
-	var m tea.Model = New(Options{Store: st, Config: config.Defaults(),
+	var m tea.Model = New(Options{Store: st, Config: config.Config{},
 		Sources: func(config.Config) ([]sources.Instance, error) { return sources.DemoInstances(), nil }})
 	do := func(msg tea.Msg) {
 		var cmd tea.Cmd
@@ -990,7 +1003,7 @@ func TestDismissedPopup(t *testing.T) {
 func TestErrorTextCleaned(t *testing.T) {
 	st, _ := store.Open(":memory:")
 	defer st.Close()
-	var m tea.Model = New(Options{Store: st, Config: config.Defaults(),
+	var m tea.Model = New(Options{Store: st, Config: config.Config{},
 		Sources: func(config.Config) ([]sources.Instance, error) { return sources.DemoInstances(), nil }})
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	m, _ = m.Update(flashMsg("HTTP 400: \x1b]0;pwned\a\x1b[2J"))
@@ -1003,7 +1016,7 @@ func TestErrorTextCleaned(t *testing.T) {
 func TestMidnight(t *testing.T) {
 	st, _ := store.Open(":memory:")
 	defer st.Close()
-	m := New(Options{Store: st, Config: config.Defaults(),
+	m := New(Options{Store: st, Config: config.Config{},
 		Sources: func(config.Config) ([]sources.Instance, error) { return sources.DemoInstances(), nil }})
 	day := time.Date(2026, 12, 18, 23, 59, 59, 0, time.Local)
 	m.now, m.cursor = day, model.StartOfDay(day)
@@ -1022,7 +1035,7 @@ func TestMidnight(t *testing.T) {
 func TestMonthShortTerminal(t *testing.T) {
 	st, _ := store.Open(":memory:")
 	defer st.Close()
-	m := New(Options{Store: st, Config: config.Defaults(),
+	m := New(Options{Store: st, Config: config.Config{},
 		Sources: func(config.Config) ([]sources.Instance, error) { return sources.DemoInstances(), nil }})
 	m.view, m.cursor = monthView, time.Date(2026, 8, 31, 0, 0, 0, 0, time.Local) // Mon 27 Jul to Sun 6 Sep
 	next, _ := m.Update(tea.WindowSizeMsg{Width: 60, Height: 15})

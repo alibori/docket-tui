@@ -37,12 +37,6 @@ type Config struct {
 	Sources []Source // in file order
 }
 
-// Defaults is the config of a first run: GitHub, which needs no settings
-// when the gh CLI is logged in.
-func Defaults() Config {
-	return Config{Sources: []Source{{Name: "github", Type: "github", Values: sources.Settings{}}}}
-}
-
 // Find is the source called name, and its index (-1 if none).
 func (c Config) Find(name string) (Source, int) {
 	i := slices.IndexFunc(c.Sources, func(s Source) bool { return s.Name == name })
@@ -195,10 +189,10 @@ func xdg(env, fallback string) string {
 }
 
 // Load reads the config at path. If the file does not exist it writes one
-// with the defaults and returns created=true.
+// without sources (which to add is the user's choice) and returns
+// created=true.
 func Load(path string) (cfg Config, created bool, err error) {
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		cfg = Defaults()
 		return cfg, true, Save(path, cfg)
 	}
 	var raw struct {

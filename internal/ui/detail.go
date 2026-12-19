@@ -71,12 +71,12 @@ func (m Model) detailLines(it model.Item, w int) []string {
 	return lines
 }
 
-// draftLines shows the reply Claude drafted for it, if any.
+// draftLines shows the reply its source drafted for it, if any.
 func (m Model) draftLines(it model.Item, w int) []string {
 	d, ok := m.drafts[it.ID]
 	if !ok {
 		if start, busy := m.drafting[it.ID]; busy {
-			return []string{"", m.st.muted.Render("Claude is drafting a reply… " + elapsed(start, m.now))}
+			return []string{"", m.st.muted.Render("Drafting a reply… " + elapsed(start, m.now))}
 		}
 		return nil
 	}

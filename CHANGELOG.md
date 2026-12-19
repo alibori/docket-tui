@@ -3,6 +3,13 @@
 All notable changes. Versions follow [Semantic Versioning](https://semver.org);
 before 1.0, a minor version may change behaviour.
 
+## Unreleased
+
+### Changed
+- A first run starts without sources instead of with GitHub; existing
+  configs are not touched.
+- Messages about drafting and mail no longer name Claude.
+
 ## 0.4.0
 
 ### Added

@@ -9,9 +9,10 @@
 
 A terminal planner that shows what to work on today, this week and this
 month: issues, code reviews and messages from the sources you configure.
-It comes with Jira, GitHub and mail (read by the `claude` CLI) built in, and
-any program that prints JSON can be a source, so Linear, GitLab or your own
-scripts fit in too.
+It is not tied to any service: a source is any program that prints JSON
+(Linear, GitLab, your own scripts, …) or one of the built-in types, which
+today are Jira, GitHub and mail (experimental, through the `claude` CLI).
+None is set up for you, and you only need the ones you use.
 
 The aim is to keep the trackers and the mailbox closed: you read things in
 docket and only open the browser (`o`) to act. It never changes anything in
@@ -45,7 +46,7 @@ Command-line flags:
 | ------------------- | --------------------------------------------------------- |
 | `--demo`            | made-up items, in-memory cache (your real cache untouched) |
 | `--print`           | refresh the sources (not on-demand ones), print the items, exit (no TUI) |
-| `--print --all`     | the same, plus on-demand sources (the Claude mail run)    |
+| `--print --all`     | the same, plus on-demand sources (slow or costly ones, like mail)    |
 | `--reset-dismissed` | show every item you hid with `x` again                    |
 | `--version`         | print the version                                         |
 
@@ -74,7 +75,7 @@ Press `s` to list, add (`a`), edit (`enter`) or delete (`x`) sources; the
 form is built from each type's settings and checks them before saving.
 Saving rewrites `config.toml` (comments are regenerated, hand-added ones are
 lost) and applies the change at once. The first run writes a commented
-config with mode 0600 and a `github` source. A source with a problem is
+config with mode 0600 and no sources. A source with a problem is
 left out and named in the footer.
 
 ### Themes
@@ -428,6 +429,10 @@ source still returns it) to bring back any one, and
 - **Secrets in the OS keyring** (`zalando/go-keyring`, pure Go, so the binary
   stays static), one entry per source and field. An empty secret field in the
   form keeps the stored one; deleting a source deletes its secrets.
+- **No source is set up on a first run**, not even GitHub, which could work
+  without settings through `gh`: docket favours no service, and the first
+  screen says how to add one. For the same reason the screens outside a
+  source's own settings don't name a service or an AI ("Drafting a reply…").
 - **A registry of source types** (`internal/sources/registry.go`): each type
   lists its settings (text, secret, list or number, with defaults and help)
   and builds its source from them. The config file, its comments, the

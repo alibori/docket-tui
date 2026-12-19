@@ -248,7 +248,7 @@ func (m Model) helpLines() []string {
 			row("enter", "details (Month: open that day)"),
 			row("o", "open in the browser"),
 			row("x", "dismiss, or mark mail done (here only)"),
-			row("D", "mail: Claude drafts a reply (never sends)"),
+			row("D", "mail: draft a reply (never sends)"),
 			row("I", "mail: mark as read"),
 			row("u", "undo the last dismiss"),
 			row("U", "dismissed items, to bring back")),
@@ -419,7 +419,7 @@ func (m Model) statusBar() string {
 func (m Model) footer() string {
 	switch {
 	case m.replying != nil:
-		return " " + m.st.title.Render("Reply instructions for Claude ") + m.reply.View() + "  " + m.hint("enter", "save draft") + "  " + m.hint("esc", "cancel")
+		return " " + m.st.title.Render("Reply instructions ") + m.reply.View() + "  " + m.hint("enter", "save draft") + "  " + m.hint("esc", "cancel")
 	case m.mode == modeFilter:
 		return " " + m.st.title.Render("Search ") + m.filter.View() + "  " + m.hint("enter", "keep") + "  " + m.hint("esc", "clear")
 	case m.flash != "":

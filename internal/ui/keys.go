@@ -36,7 +36,7 @@ var keys = keyMap{
 	Toggle:     b("1", "2", "3", "4"), // tabs
 	NextTab:    b("tab"),
 	PrevTab:    b("shift+tab"),
-	Draft:      b("D"), // Claude drafts a reply to a mail, saved as a draft
+	Draft:      b("D"), // draft a reply to a mail, saved as a draft
 	MarkRead:   b("I"), // mark a mail read (Gmail's own shortcut)
 	ExpandAll:  b("e"), // mail popup: expand/collapse the older messages
 	PageUp:     b("pgup"),

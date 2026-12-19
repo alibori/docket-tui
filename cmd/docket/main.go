@@ -34,7 +34,7 @@ func run() error {
 	guardPin := flag.String("guard-pin", "", "internal: with --guard, tool=JSON: that tool only with exactly these input values")
 	demo := flag.Bool("demo", false, "show made-up items from an in-memory cache")
 	printOnly := flag.Bool("print", false, "refresh the sources, print the items and exit (no TUI)")
-	withAll := flag.Bool("all", false, "with --print: also run on-demand sources (like a Claude mail check)")
+	withAll := flag.Bool("all", false, "with --print: also run on-demand sources (slow or costly ones, like mail)")
 	resetDismissed := flag.Bool("reset-dismissed", false, "show every item hidden with x again, then exit")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
@@ -63,7 +63,7 @@ func run() error {
 	slog.SetDefault(slog.New(slog.NewTextHandler(logFile, nil)))
 
 	cfgPath := filepath.Join(config.Dir(), "config.toml")
-	cfg, created := config.Defaults(), false
+	cfg, created := config.Config{}, false
 	if _, err := os.Stat(cfgPath); !*demo || err == nil { // --demo writes no config of its own
 		if cfg, created, err = config.Load(cfgPath); err != nil {
 			return err // unparsable file: don't let the settings form overwrite it
@@ -80,7 +80,7 @@ func run() error {
 		opts.Notice, opts.NoticeErr = err.Error()+". Using the built-in theme.", true
 	}
 	if created {
-		opts.Notice, opts.NoticeErr = "Welcome! Press s to add sources (Jira, mail…). GitHub uses your gh login.", false
+		opts.Notice, opts.NoticeErr = "Welcome! Press s to add your first source.", false
 	}
 
 	dbPath := ":memory:"

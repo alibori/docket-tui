@@ -83,7 +83,8 @@ func (m Model) dayView(w, h int) string {
 	if len(m.items) == 0 { // nothing synced yet, or nothing to do at all
 		msg := []string{"", " " + m.st.title.Render("Nothing here yet."), ""}
 		if len(m.srcs) == 0 {
-			msg = append(msg, " "+m.st.soft.Render("Press ")+m.st.key.Render("s")+m.st.soft.Render(" to add a source."))
+			return strings.Join(append(msg, " "+m.st.soft.Render("docket shows issues, code reviews and messages from the sources you add."),
+				" "+m.st.soft.Render("Press ")+m.st.key.Render("s")+m.st.soft.Render(" to add one.")), "\n")
 		}
 		return strings.Join(append(msg, " "+m.st.soft.Render("Press ")+m.st.key.Render("r")+m.st.soft.Render(" to refresh, ")+
 			m.st.key.Render("?")+m.st.soft.Render(" to see how each source is doing.")), "\n")

@@ -81,7 +81,7 @@ type Model struct {
 	details  map[string]detailEntry // full views fetched on open, by item id; cleared on refresh
 	scroll   int                    // first line shown in the detail or help popup
 	detailID string                 // the item the detail popup shows
-	quitAsk  bool                   // q was pressed while Claude was busy: the next q quits
+	quitAsk  bool                   // q was pressed during a draft or mark-read run: the next q quits
 	tickGen  int                    // current refresh timers; ticks from older ones are ignored
 	tab      tabKind                // Agenda or a source
 	presetOn [tabCount][]bool       // which presets (filters.go) are on, per tab
@@ -107,7 +107,7 @@ type Model struct {
 	// esc goes back to that.
 	replying *model.Item
 	reply    textinput.Model          // those instructions
-	drafting map[string]time.Time     // item ids Claude is drafting a reply for, since when
+	drafting map[string]time.Time     // item ids a reply is being drafted for, since when
 	drafts   map[string]sources.Draft // replies drafted this session, by item id
 	marking  map[string]bool          // item ids being marked read in the mail service
 	expanded bool                     // mail popup: show every message in full
@@ -231,7 +231,7 @@ func (m Model) Init() tea.Cmd {
 		m.load,                     // render from cache first
 		tea.RequestBackgroundColor, // adaptive colours
 		tea.RequestImageSupport,    // can the header show the logo as a picture?
-		func() tea.Msg { return refreshMsg{all: false} }, // Jira + GitHub, never Claude
+		func() tea.Msg { return refreshMsg{all: false} }, // never the on-demand sources
 		clock(),
 		m.ticks(),
 	)
@@ -670,14 +670,14 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// quit quits, unless Claude is drafting a reply or marking mail read: that
+// quit quits, unless a reply is being drafted or mail marked read: that
 // run would be stopped, so the first q asks for a second one.
 func (m Model) quit(armed bool) (tea.Model, tea.Cmd) {
 	if armed || len(m.drafting)+len(m.marking) == 0 {
 		return m, tea.Quit
 	}
 	m.quitAsk = true
-	m.flash, m.flashErr = "Claude is still working on your mail. Press q again to stop it and quit.", true
+	m.flash, m.flashErr = "Still working on your mail. Press q again to stop it and quit.", true
 	return m, nil
 }
 
@@ -985,14 +985,14 @@ func (m *Model) startReply() tea.Cmd {
 	return nil
 }
 
-// sendDraft starts the background Claude run for the reply being typed.
+// sendDraft has the source draft the reply being typed, in the background.
 func (m *Model) sendDraft() tea.Cmd {
 	it, instr := *m.replying, m.reply.Value()
 	d, _ := m.sourceOf(it).(sources.Drafter) // startReply checked it
 	m.replying = nil
 	m.reply.Blur()
 	m.drafting[it.ID] = time.Now()
-	m.flash, m.flashErr = "Claude is drafting a reply to “"+it.Title+"”…", false
+	m.flash, m.flashErr = "Drafting a reply to “"+it.Title+"”…", false
 	return m.job(func(ctx context.Context) tea.Msg {
 		draft, err := d.Draft(ctx, it.Ref, instr)
 		return draftMsg{it: it, d: draft, err: err}
