@@ -20,7 +20,9 @@ Every change goes plan → OK → failing test → code → passing test → han
    full tests, lint, diff review, and docs in the same change.
 5. **Handoff.** As simple as the change allows: what changed, test results,
    anything not checked or left for the user. Then ask: **OK**,
-   **OK & commit**, or **other** (what to change).
+   **OK & commit**, or **other** (what to change). Always ask it with your
+   interactive question tool (`AskUserQuestion` in Claude Code, where "Other"
+   is added for you), never as plain text, unless you have no such tool.
 
 Exceptions: docs, formatting and pure refactors have no new behaviour, so
 they skip step 2 (for a refactor the existing tests pass before and after).

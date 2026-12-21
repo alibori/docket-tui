@@ -47,7 +47,9 @@ make lint            # golangci-lint v2
 
 As simple as the change allows: what changed, test results, anything not
 checked or left for the user. Then ask: **OK**, **OK & commit**, or
-**other** (what to change).
+**other** (what to change). Always ask it with your interactive question
+tool (`AskUserQuestion` in Claude Code, where "Other" is added for you),
+never as plain text, unless you have no such tool.
 
 ## 5. Commit (only when asked)
 
