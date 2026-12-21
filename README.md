@@ -21,6 +21,10 @@ your sources, except for messages, and there only when you press the key:
 label and `#` moves a mail to the trash.
 `docket --demo` shows made-up items if you want to look around first.
 
+> **Early days:** docket is new and has had little use beyond its author's own
+> setup. Before 1.0, a minor version may change behaviour (see the
+> [changelog](CHANGELOG.md)). Bug reports are very welcome.
+
 ## Install
 
 Runs on Linux and macOS (not Windows). Download a binary from the

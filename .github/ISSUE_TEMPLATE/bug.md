@@ -11,7 +11,7 @@ labels: bug
 **Version and setup**
 - `docket --version`:
 - OS and terminal:
-- Source types involved (jira, github, imap, command):
+- Source types involved (jira, github, bitbucket, imap, command):
 
 **Log lines** from `~/.local/state/docket/docket.log`, with names, emails
 and tokens removed.
