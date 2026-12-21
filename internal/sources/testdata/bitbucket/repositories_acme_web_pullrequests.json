@@ -1,0 +1,9 @@
+{"pagelen": 50, "size": 2, "page": 1, "values": [
+ {"id": 7, "title": "Dark mode", "draft": false, "updated_on": "2026-12-16T10:00:00.123456+00:00",
+  "links": {"html": {"href": "https://bitbucket.org/acme/web/pull-requests/7"}},
+  "destination": {"branch": {"name": "main"}, "repository": {"full_name": "acme/web"}},
+  "participants": [{"role": "REVIEWER", "state": null, "user": {"uuid": "{11111111-aaaa-4bbb-8ccc-000000000001}"}},
+   {"role": "REVIEWER", "state": "approved", "user": {"uuid": "{22222222-aaaa-4bbb-8ccc-000000000002}"}}]},
+ {"id": 8, "title": "Already approved by me", "updated_on": "2026-12-16T10:00:00+00:00",
+  "destination": {"repository": {"full_name": "acme/web"}},
+  "participants": [{"role": "REVIEWER", "state": "approved", "user": {"uuid": "{11111111-aaaa-4bbb-8ccc-000000000001}"}}]}]}

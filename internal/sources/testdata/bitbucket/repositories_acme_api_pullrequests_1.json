@@ -1,0 +1,4 @@
+{"id": 1, "title": "Fix login", "comment_count": 25, "summary": {"raw": "Stops the \u001b[2Jloop.\r\n\r\n- retries"}, "author": {"display_name": "Ana"},
+ "source": {"branch": {"name": "fix-login"}}, "destination": {"branch": {"name": "main"}, "repository": {"full_name": "acme/api"}},
+ "participants": [{"role": "REVIEWER", "state": "approved", "user": {"display_name": "Bob"}}, {"role": "REVIEWER", "state": "changes_requested", "user": {"display_name": "Eve"}},
+  {"role": "REVIEWER", "state": null, "user": {"display_name": "Kim"}}, {"role": "PARTICIPANT", "state": null, "user": {"display_name": "CI bot"}}]}

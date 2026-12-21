@@ -11,7 +11,7 @@ A terminal planner that shows what to work on today, this week and this
 month: issues, code reviews and messages from the sources you configure.
 It is not tied to any service: a source is any program that prints JSON
 (Linear, GitLab, your own scripts, …) or one of the built-in types, which
-today are Jira, GitHub and mail over IMAP.
+today are Jira, GitHub, Bitbucket and mail over IMAP.
 None is set up for you, and you only need the ones you use.
 
 The aim is to keep the trackers and the mailbox closed: you read things in
@@ -107,6 +107,7 @@ accounts), and they share their tab, each row labelled with its source.
 | ------------- | ------------------------------------------------------ | ------ |
 | `jira`        | Jira Cloud issues matched by a JQL search              | Issues |
 | `github`      | pull requests waiting for your review, and your own    | Code   |
+| `bitbucket`   | Bitbucket Cloud pull requests waiting for your review, and your own | Code |
 | `imap`        | your unread mail, from any IMAP server                 | Inbox  |
 | `command`     | whatever a program prints as JSON (see below)          | its `kind` |
 
@@ -191,6 +192,13 @@ orgs = []                          # empty = all
 api_url = ""                       # GitHub Enterprise Server API; empty = github.com
 interval_minutes = 5
 
+[sources.bitbucket]
+type = "bitbucket"
+email = "you@example.com"          # of your Atlassian account
+workspace = "acme"                 # as in bitbucket.org/acme/web
+repos = []                         # e.g. ["web", "api"]; empty = see below
+interval_minutes = 5
+
 [sources.mail]
 type = "imap"
 server = "imap.example.com"        # port 993; add :143 for STARTTLS
@@ -221,6 +229,29 @@ kept until the next `r`. Markdown shows as written, and the diff is not there:
 
 `orgs` limits both to some orgs or users. PRs have no due date, so they
 appear under "No due date" in the Day view.
+
+## Bitbucket
+
+For Bitbucket Cloud (bitbucket.org), not Data Center. It needs an API token
+**with scopes**: at
+<https://id.atlassian.com/manage-profile/security/api-tokens> choose "Create
+API token with scopes", then Bitbucket, and the scopes `read:user:bitbucket`,
+`read:repository:bitbucket` and `read:pullrequest:bitbucket`. The token of a
+Jira source has no scopes, so it doesn't work here. Then press `s`, add
+Bitbucket and fill in your Atlassian email, the token and your workspace: the
+`acme` in `bitbucket.org/acme/web`.
+
+It shows what a GitHub source does, with the same statuses: the open PRs you
+are a reviewer of, until you approve or request changes, and your own. `enter`
+loads the failing builds, the description, who has answered and the last 20
+comments.
+
+Bitbucket can't list all the reviews asked of you, so docket asks repo by
+repo. With `repos` empty it looks in the 30 last updated ones you are a member
+of; a review in another repo is missed (the log says when there are more), so
+name yours if you have many. `repos` then limits your own PRs too. Bitbucket
+allows 1,000 of these requests an hour: each refresh costs one per repo and
+one per PR of yours.
 
 ## Jira
 
@@ -688,6 +719,14 @@ between two refreshes, or while docket is closed, it stays hidden.
   still running, passing otherwise. Review state is each reviewer's latest
   approve/request-changes (comments ignored, dismissals reset). If a lookup
   fails the PR still shows, with "state unknown".
+- **Bitbucket** has one list of the PRs a user wrote in a workspace, but none of
+  those they review ([BCLOUD-21950](https://jira.atlassian.com/browse/BCLOUD-21950)),
+  hence a request per repo, 6 at a time. If one of the lists fails the whole
+  sync does: a partial one would look as if the other PRs were closed. A
+  stopped build counts as failing, like GitHub's cancelled ones. After you
+  request changes a PR stays out until you are asked anew, since Bitbucket
+  keeps your answer when the author pushes. It answers some wrong
+  credentials with 503 rather than 401, so that error names both causes.
 - **Jira API**: `GET /rest/api/3/search/jql` (the old `/search` endpoint is
   gone from Jira Cloud) with `nextPageToken` paging, up to 1,000 issues. The
   sprint field's id differs per site, so it is looked up once through

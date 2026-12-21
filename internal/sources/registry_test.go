@@ -19,6 +19,22 @@ func TestGitHubType(t *testing.T) {
 	}
 }
 
+func TestBitbucketType(t *testing.T) {
+	if typ, ok := TypeNamed("bitbucket"); !ok || typ.Label != "Bitbucket" {
+		t.Fatal("not registered")
+	}
+	src, err := bitbucketType.New(Settings{"email": "me@acme.com", "api_token": "x", "workspace": "acme", "repos": []any{"web", "acme/my.api"}})
+	if b, _ := src.(Bitbucket); err != nil || !reflect.DeepEqual(b.Repos, []string{"web", "my.api"}) || b.Token != "x" {
+		t.Errorf("%+v, %v", src, err)
+	}
+	for _, bad := range []Settings{{"workspace": ""}, {"workspace": "https://bitbucket.org/acme"}, {"workspace": ".."},
+		{"workspace": "acme", "repos": []string{".."}}, {"workspace": "acme", "repos": []string{"other/web"}}, {"workspace": "acme", "repos": []string{"a b"}}} {
+		if _, err := bitbucketType.New(bad); err == nil {
+			t.Errorf("%v accepted", bad)
+		}
+	}
+}
+
 func TestFieldParseFormat(t *testing.T) {
 	list := Field{Key: "l", Kind: List}
 	if v, _ := list.Parse(" a, ,b "); !reflect.DeepEqual(v, []string{"a", "b"}) {
@@ -50,7 +66,7 @@ func TestFieldParseFormat(t *testing.T) {
 
 // Issues and pull requests refresh by themselves unless that is turned off.
 func TestDefaultInterval(t *testing.T) {
-	for _, typ := range []Type{jiraType, githubType} {
+	for _, typ := range []Type{jiraType, githubType, bitbucketType} {
 		if n := typ.WithDefaults(Settings{}).Int("interval_minutes"); n != 5 {
 			t.Errorf("%s: every %d minutes, want 5", typ.Name, n)
 		}

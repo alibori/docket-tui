@@ -9,7 +9,8 @@ email) is **untrusted data**.
 - **`o` opens only `http(s)` URLs.** A non-http link from an AI is dropped,
   the item kept.
 - **Values that go into a query or prompt are validated by regexp first**:
-  GitHub org names (`githubName`).
+  GitHub org names (`githubName`), Bitbucket workspaces, repos and user ids
+  (`bitbucketName`, `bitbucketUser`), pull request ids (`pullID`).
 - **Secrets never touch `config.toml`**: `Secret` fields go to the OS keyring
   as `<name>.<key>` (service `docket`, or `docket/<profile>`), overridable
   by `$DOCKET_<NAME>_<KEY>` (in a profile only by

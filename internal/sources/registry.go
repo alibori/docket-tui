@@ -138,7 +138,7 @@ type Type struct {
 }
 
 // Types are the source types, in the order the settings form offers them.
-var Types = []Type{jiraType, githubType, imapType, commandType}
+var Types = []Type{jiraType, githubType, bitbucketType, imapType, commandType}
 
 // TypeNamed is the type called name.
 func TypeNamed(name string) (Type, bool) {
@@ -237,5 +237,38 @@ var githubType = Type{
 			g.Token = func(context.Context) (string, error) { return tok, nil }
 		}
 		return g, nil
+	},
+}
+
+// bitbucketName matches Bitbucket workspace and repo names (they go into a
+// URL path, so one can't be only dots).
+var bitbucketName = regexp.MustCompile(`^[A-Za-z0-9._-]*[A-Za-z0-9_-][A-Za-z0-9._-]*$`)
+
+var bitbucketType = Type{
+	Name: "bitbucket", Label: "Bitbucket", About: "Bitbucket Cloud pull requests waiting for your review, and your own",
+	Fields: []Field{
+		{Key: "email", Label: "Email", Placeholder: "you@company.com", Required: true,
+			Help: "The email you sign in to Atlassian with."},
+		{Key: "api_token", Label: "API token", Kind: Secret, Required: true, Placeholder: "paste your Bitbucket API token",
+			Help: "id.atlassian.com → Security → Create API token with scopes → Bitbucket, with read:user, read:repository and read:pullrequest. The token of a Jira source doesn't work here."},
+		{Key: "workspace", Label: "Workspace", Placeholder: "acme", Required: true,
+			Help: "The first part of your repos' addresses: acme in bitbucket.org/acme/web."},
+		{Key: "repos", Label: "Repos", Kind: List, Placeholder: "the last updated ones",
+			Help: "Only show pull requests in these repos, separated by commas, e.g. web, api. Empty = all of yours, and reviews in the 30 last updated repos you are a member of."},
+		intervalField,
+	},
+	New: func(s Settings) (Source, error) {
+		b := Bitbucket{Email: s.Str("email"), Token: s.Str("api_token"), Workspace: s.Str("workspace")}
+		if !bitbucketName.MatchString(b.Workspace) {
+			return nil, fmt.Errorf("%q is not a workspace: write only its name, like acme in bitbucket.org/acme/web", b.Workspace)
+		}
+		for _, r := range s.List("repos") {
+			r = strings.TrimPrefix(r, b.Workspace+"/")
+			if !bitbucketName.MatchString(r) {
+				return nil, fmt.Errorf("%q is not a repo of %s: write only its name, like web in bitbucket.org/acme/web", r, b.Workspace)
+			}
+			b.Repos = append(b.Repos, r)
+		}
+		return b, nil
 	},
 }

@@ -16,6 +16,8 @@ before 1.0, a minor version may change behaviour.
   their new `interval_minutes` to 0 for only at start and on `r`, as before.
 
 ### Added
+- **Bitbucket Cloud source**: pull requests waiting for your review and your
+  own, with builds, reviews and details. Press `s`, `a`, Bitbucket.
 - **Pull request details**: `enter` on a GitHub pull request, or the side
   panel, shows its failing checks, description, reviews and last comments.
 - **Picked for today**: `p` puts an item at the top of today's Day view, in

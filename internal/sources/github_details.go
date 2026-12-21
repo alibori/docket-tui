@@ -15,12 +15,13 @@ import (
 	"github.com/alibori/docket-tui/internal/model"
 )
 
-const githubShownComments = 20
+// shownPRComments is how many comments a pull request's details show.
+const shownPRComments = 20
 
 var (
-	// githubPR matches pull request ids like acme/web#88 (they go into a URL
+	// pullID matches pull request ids like acme/web#88 (they go into a URL
 	// path, so a repo can't be only dots).
-	githubPR = regexp.MustCompile(`^([A-Za-z0-9_-]+)/([A-Za-z0-9._-]*[A-Za-z0-9_-][A-Za-z0-9._-]*)#([0-9]{1,9})$`)
+	pullID = regexp.MustCompile(`^([A-Za-z0-9_-]+)/([A-Za-z0-9._-]*[A-Za-z0-9_-][A-Za-z0-9._-]*)#([0-9]{1,9})$`)
 	// htmlComment is what pull request templates tell the author.
 	htmlComment = regexp.MustCompile(`(?s)<!--.*?-->`)
 )
@@ -28,7 +29,7 @@ var (
 // Details fetches one pull request's description, failing checks, reviews
 // and last comments.
 func (g GitHub) Details(ctx context.Context, id string) (Details, error) {
-	m := githubPR.FindStringSubmatch(id)
+	m := pullID.FindStringSubmatch(id)
 	if m == nil {
 		return Details{}, fmt.Errorf("not a pull request: %q", id)
 	}
@@ -79,7 +80,7 @@ func (g GitHub) Details(ctx context.Context, id string) (Details, error) {
 		return Details{}, err
 	}
 
-	d := Details{Body: githubText(pr.GetBody()), Total: pr.GetComments() + pr.GetReviewComments()}
+	d := Details{Body: markdownText(pr.GetBody()), Total: pr.GetComments() + pr.GetReviewComments()}
 	add := func(k, v string) { d.Fields = append(d.Fields, [2]string{k, model.Clean(v, false)}) }
 	add("Author", pr.GetUser().GetLogin())
 	add("Branch", pr.GetHead().GetRef()+" → "+pr.GetBase().GetRef())
@@ -88,16 +89,14 @@ func (g GitHub) Details(ctx context.Context, id string) (Details, error) {
 		slog.Warn("github checks", "pr", id, "err", checksErr)
 		add("Checks", "couldn't be read")
 	}
-	if len(failing) > 0 { // what to fix comes before what it is about
-		d.Body = strings.TrimSpace("Checks failing: " + model.Clean(strings.Join(failing, ", "), false) + "\n\n" + d.Body)
-	}
+	d.Body = withFailing(failing, d.Body)
 
 	say := func(who *github.User, at github.Timestamp, text string) {
 		d.Comments = append(d.Comments, Comment{Author: model.Clean(who.GetLogin(), false), When: at.Time, Text: text})
 	}
 	for _, r := range reviews {
 		verdict := map[string]string{"APPROVED": "Approved", "CHANGES_REQUESTED": "Requested changes", "DISMISSED": "Review dismissed"}[r.GetState()]
-		text := strings.TrimSpace(verdict + "\n" + githubText(r.GetBody()))
+		text := strings.TrimSpace(verdict + "\n" + markdownText(r.GetBody()))
 		if text == "" || r.GetState() == "PENDING" { // only its inline comments, or your own unsent one
 			continue
 		}
@@ -109,13 +108,13 @@ func (g GitHub) Details(ctx context.Context, id string) (Details, error) {
 		if c.GetLine() > 0 {
 			where = fmt.Sprintf("%s:%d", c.GetPath(), c.GetLine())
 		}
-		say(c.GetUser(), c.GetCreatedAt(), model.Clean(where, false)+"\n"+githubText(c.GetBody()))
+		say(c.GetUser(), c.GetCreatedAt(), model.Clean(where, false)+"\n"+markdownText(c.GetBody()))
 	}
 	for _, c := range comments {
-		say(c.GetUser(), c.GetCreatedAt(), githubText(c.GetBody()))
+		say(c.GetUser(), c.GetCreatedAt(), markdownText(c.GetBody()))
 	}
 	slices.SortStableFunc(d.Comments, func(a, b Comment) int { return a.When.Compare(b.When) })
-	d.Comments = d.Comments[max(0, len(d.Comments)-githubShownComments):]
+	d.Comments = d.Comments[max(0, len(d.Comments)-shownPRComments):]
 	return d, nil
 }
 
@@ -144,9 +143,18 @@ func failingChecks(ctx context.Context, c *github.Client, owner, repo, sha strin
 	return names, nil
 }
 
-// githubText is a description or comment as plain text: its Markdown as
+// withFailing puts the names of the failing checks before a description: what
+// to fix comes before what it is about.
+func withFailing(failing []string, body string) string {
+	if len(failing) == 0 {
+		return body
+	}
+	return strings.TrimSpace("Checks failing: " + model.Clean(strings.Join(failing, ", "), false) + "\n\n" + body)
+}
+
+// markdownText is a description or comment as plain text: its Markdown as
 // written, without the hidden notes of templates.
-func githubText(s string) string {
+func markdownText(s string) string {
 	s = htmlComment.ReplaceAllString(strings.ReplaceAll(s, "\r\n", "\n"), "")
 	return model.ClipRunes(strings.TrimSpace(blankLines.ReplaceAllString(model.Clean(s, true), "\n\n")), maxBody)
 }

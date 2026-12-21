@@ -1,5 +1,5 @@
 // Package sources fetches items from the source types docket knows: Jira,
-// GitHub, mail over IMAP, and any program printing JSON.
+// GitHub, Bitbucket, mail over IMAP, and any program printing JSON.
 package sources
 
 import (

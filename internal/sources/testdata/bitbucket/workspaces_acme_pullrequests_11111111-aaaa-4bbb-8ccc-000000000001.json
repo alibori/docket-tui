@@ -1,0 +1,9 @@
+{"pagelen": 50, "size": 5, "page": 1, "values": [
+ {"id": 1, "title": "Fix login", "destination": {"repository": {"full_name": "acme/api"}}, "reviewers": [{"uuid": "{2}"}],
+  "participants": [{"state": "approved", "user": {"uuid": "{2}"}}, {"state": "changes_requested", "user": {"uuid": "{3}"}}]},
+ {"id": 2, "title": "Ready", "destination": {"repository": {"full_name": "acme/api"}}, "reviewers": [{"uuid": "{2}"}],
+  "participants": [{"state": "approved", "user": {"uuid": "{2}"}}]},
+ {"id": 3, "title": "Later", "draft": true, "destination": {"repository": {"full_name": "acme/api"}}, "reviewers": [{"uuid": "{2}"}],
+  "participants": [{"state": null, "user": {"uuid": "{2}"}}]},
+ {"id": 4, "title": "No builds to be had", "destination": {"repository": {"full_name": "acme/api"}}, "reviewers": [], "participants": []},
+ {"id": 5, "title": "Elsewhere", "destination": {"repository": {"full_name": "acme/old"}}, "reviewers": [], "participants": []}]}

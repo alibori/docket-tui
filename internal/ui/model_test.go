@@ -440,9 +440,10 @@ func TestMailIntervalSetting(t *testing.T) {
 
 	key("s")
 	key("a")
-	press(tea.KeyDown, 0)
-	press(tea.KeyDown, 0)
-	press(tea.KeyEnter, 0)  // imap
+	for range slices.IndexFunc(sources.Types, func(t sources.Type) bool { return t.Name == "imap" }) {
+		press(tea.KeyDown, 0)
+	}
+	press(tea.KeyEnter, 0)
 	press('u', tea.ModCtrl) // the name field: "imap" becomes "mail"
 	m, _ = m.Update(tea.PasteMsg{Content: "mail"})
 	f := m.(Model).settings
