@@ -34,5 +34,10 @@ an email) is treated as untrusted:
   a command source they are off until you name a program, and what that
   program does is yours to trust: docket can't check that it only drafts.
 
+`docket --update` replaces the program with the latest GitHub release, over
+TLS and checked against that release's checksums. The checksums come from
+the same place, so this trusts the project's GitHub account. It never runs
+by itself.
+
 docket itself runs no AI. A command source of yours may: see
 [Mail with an AI](README.md#mail-with-an-ai) for what to watch for.

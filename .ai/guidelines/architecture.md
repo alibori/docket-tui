@@ -23,7 +23,7 @@ config.toml + OS keyring ──► config.Instances ──► []sources.Instance
 
 | Path                | Owns                                                                 |
 | ------------------- | -------------------------------------------------------------------- |
-| `cmd/docket`        | flags, log file, config/theme load, store open, `--print`, quit wait |
+| `cmd/docket`        | flags, log file, config/theme load, store open, `--print`, `--update`, quit wait |
 | `internal/proc`     | command lines and process groups                                      |
 | `internal/model`    | `Item`, kinds, stages, `Clean`/`CleanItem`, date helpers             |
 | `internal/sources`  | `Source`, `Detailer`, `Drafter`, `MailActor`, `SignIner`; the type registry; Jira, GitHub, IMAP, command, demo |

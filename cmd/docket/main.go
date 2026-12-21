@@ -38,10 +38,14 @@ func run() error {
 	profile := flag.String("profile", "", "open a separate docket `name`, e.g. work: its own sources, tokens and cache")
 	create := flag.Bool("create", false, "with --profile: make that profile")
 	showVersion := flag.Bool("version", false, "print the version and exit")
+	updateNow := flag.Bool("update", false, "replace this docket with the latest release and exit")
 	flag.Parse()
 	if *showVersion {
 		fmt.Println("docket", version())
 		return nil
+	}
+	if *updateNow {
+		return selfUpdate()
 	}
 
 	if err := config.UseProfile(*profile, *create); err != nil {

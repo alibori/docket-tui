@@ -30,7 +30,11 @@ Go 1.27+:
 CGO_ENABLED=0 go install github.com/alibori/docket-tui/cmd/docket@latest
 ```
 
-From a clone:
+Later, `docket --update` replaces it with the latest release (restart any
+docket still open). Versions up to 0.5.0 don't have it: install once more by
+hand.
+
+From a clone (update with `git pull && make install`):
 
 ```sh
 make install      # static binaries in ~/go/bin, then run `docket` (or `docket --demo`)
@@ -51,6 +55,7 @@ Command-line flags:
 | `--profile <name>`  | open a separate docket, see [Profiles](#profiles)         |
 | `--profile <name> --create` | make that profile and open it                     |
 | `--version`         | print the version                                         |
+| `--update`          | replace docket with the latest release, exit              |
 
 ## Files
 
@@ -460,6 +465,11 @@ source still returns it) to bring back any one, and
   keeps the old items and `last_sync` and stores the error. All sources return
   full snapshots and ignore `since`, so the Inbox tab matches what is unread
   in the mailbox.
+- **`--update` runs only when asked**: docket never looks for new versions by
+  itself. It downloads from the GitHub releases, so it needs no Go, API or
+  token, and checks the archive against the release's `checksums.txt`: that
+  catches a damaged download, not a hijacked GitHub account. A docket built
+  between releases is refused, since the latest release may be older.
 - **Dismissals** are a separate `dismissed` table that `Items()` filters out,
   so they survive the replace-on-sync above and apply to any source.
 - **Day view of today** shows Overdue, Due today and No due date (and moves

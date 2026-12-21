@@ -12,6 +12,7 @@ before 1.0, a minor version may change behaviour.
   source around the AI of your choice.
 
 ### Added
+- **`docket --update`** replaces docket with the latest release.
 - **Gmail with a browser sign-in** (experimental), for accounts without app passwords: fill
   in a Google client ID and secret of your own in the `imap` source, then
   press `o` in the list of sources. See the README.
