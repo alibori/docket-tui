@@ -47,9 +47,8 @@ func githubToken(ctx context.Context, apiURL string) (string, error) {
 	return "", errors.New("no GitHub token: run `gh auth login` or set GITHUB_TOKEN")
 }
 
-// Fetch returns the full current set; since is ignored because open PRs are
-// few and closed ones must disappear.
-func (g GitHub) Fetch(ctx context.Context, _ time.Time) ([]model.Item, error) {
+// client is the API client, with the token and server of g.
+func (g GitHub) client(ctx context.Context) (*github.Client, error) {
 	tokenFn := g.Token
 	if tokenFn == nil {
 		tokenFn = func(ctx context.Context) (string, error) { return githubToken(ctx, g.BaseURL) }
@@ -63,7 +62,13 @@ func (g GitHub) Fetch(ctx context.Context, _ time.Time) ([]model.Item, error) {
 		u := strings.TrimRight(g.BaseURL, "/") + "/"
 		opts = append(opts, github.WithURLs(&u, &u))
 	}
-	c, err := github.NewClient(opts...)
+	return github.NewClient(opts...)
+}
+
+// Fetch returns the full current set; since is ignored because open PRs are
+// few and closed ones must disappear.
+func (g GitHub) Fetch(ctx context.Context, _ time.Time) ([]model.Item, error) {
+	c, err := g.client(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -217,6 +222,15 @@ func fetchPRState(ctx context.Context, c *github.Client, is *github.Issue) (prSt
 	return summarize(pr, runs.CheckRuns, status, reviews), nil
 }
 
+// runFailed reports whether a check run ended badly.
+func runFailed(r *github.CheckRun) bool {
+	switch r.GetConclusion() {
+	case "failure", "timed_out", "cancelled", "action_required", "startup_failure", "stale":
+		return r.GetStatus() == "completed"
+	}
+	return false
+}
+
 // summarize folds check runs, commit statuses and reviews into one state.
 func summarize(pr *github.PullRequest, runs []*github.CheckRun, status *github.CombinedStatus, reviews []*github.PullRequestReview) prState {
 	st := prState{draft: pr.GetDraft()}
@@ -228,10 +242,7 @@ func summarize(pr *github.PullRequest, runs []*github.CheckRun, status *github.C
 			pending = true
 			continue
 		}
-		switch r.GetConclusion() {
-		case "failure", "timed_out", "cancelled", "action_required", "startup_failure", "stale":
-			failing = true
-		}
+		failing = failing || runFailed(r)
 	}
 	if status.GetTotalCount() > 0 { // legacy commit statuses (non-Actions CI)
 		seen = true

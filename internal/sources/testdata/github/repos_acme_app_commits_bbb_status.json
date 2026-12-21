@@ -1,1 +1,1 @@
-{"state": "success", "total_count": 1, "statuses": [{"context": "ci/legacy", "state": "success"}]}
+{"state": "failure", "total_count": 2, "statuses": [{"context": "ci/legacy", "state": "failure"}, {"context": "ci/docs", "state": "success"}]}

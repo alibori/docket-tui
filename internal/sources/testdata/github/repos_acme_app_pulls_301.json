@@ -1,1 +1,3 @@
-{"number": 301, "draft": false, "head": {"sha": "bbb"}, "requested_reviewers": []}
+{"number": 301, "draft": false, "user": {"login": "ana"}, "head": {"sha": "bbb", "ref": "offline-sync"}, "base": {"ref": "main"},
+ "body": "<!-- Describe\r\nyour change -->\r\nSyncs while offline.\r\n\r\n- queue \u001b[2Jwrites",
+ "additions": 120, "deletions": 14, "changed_files": 6, "comments": 1, "review_comments": 2, "requested_reviewers": []}

@@ -2,10 +2,12 @@ package sources
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	stdsync "sync"
 	"testing"
@@ -109,6 +111,45 @@ func TestGitHubFetch(t *testing.T) {
 			!strings.Contains(q, "is%3Apr+is%3Aopen+archived%3Afalse") {
 			t.Errorf("query = %s", q)
 		}
+	}
+}
+
+// The full view has what is failing first, then the description; comments
+// from the three places GitHub keeps them, oldest first.
+func TestGitHubDetails(t *testing.T) {
+	srv, _ := fakeGitHub(t)
+	g := GitHub{Token: func(context.Context) (string, error) { return "test-token", nil }, BaseURL: srv.URL}
+	src, ok := DetailerOf(g)
+	if !ok {
+		t.Fatal("GitHub has no details")
+	}
+	d, err := src.Details(context.Background(), "acme/app#301")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "Checks failing: test, ci/legacy\n\nSyncs while offline.\n\n- queue [2Jwrites"; d.Body != want {
+		t.Errorf("body = %q, want %q", d.Body, want)
+	}
+	if got, want := fmt.Sprint(d.Fields), "[[Author ana] [Branch offline-sync → main] [Changes +120 −14 in 6 files]]"; got != want {
+		t.Errorf("fields = %s, want %s", got, want)
+	}
+	var got []string
+	for _, c := range d.Comments {
+		got = append(got, c.When.UTC().Format("2 15h ")+c.Author+": "+c.Text)
+	}
+	want := []string{"15 08h bob: sync/old.go (outdated)\nStill used?", "15 11h eve: sync/queue.go:42\nThis can block.",
+		"15 12h eve: Requested changes\nNeeds a retry.", "16 08h ana: Will fix."}
+	if !slices.Equal(got, want) || d.Total != len(want) {
+		t.Errorf("comments (%d) = %q, want %q", d.Total, got, want)
+	}
+
+	for _, id := range []string{"", "acme/app", "acme/..#1", "acme/app/x#1", "../app#1", "acme/app#1?x=1"} {
+		if _, err := src.Details(context.Background(), id); err == nil || !strings.Contains(err.Error(), "not a pull request") {
+			t.Errorf("%q: err = %v, want it refused", id, err)
+		}
+	}
+	if _, err := src.Details(context.Background(), "acme/app#999"); err == nil {
+		t.Error("a pull request that isn't there gave no error")
 	}
 }
 

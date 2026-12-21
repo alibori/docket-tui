@@ -213,6 +213,12 @@ ones; authorise it for orgs that use SSO). docket shows:
 - **Your open PRs** (kind `change`), with CI and review state, e.g.
   `CI ✓ · approved`, `CI ✗ · changes requested`, `draft · CI … · review pending`.
 
+`enter` on a PR loads which checks fail, its description, reviews and the
+last 20 comments (those on the code with their file and line), author, branch
+and size. The side panel loads it too once the selection rests on a PR; it is
+kept until the next `r`. Markdown shows as written, and the diff is not there:
+`o` opens the PR for that.
+
 `orgs` limits both to some orgs or users. PRs have no due date, so they
 appear under "No due date" in the Day view.
 
@@ -747,7 +753,9 @@ between two refreshes, or while docket is closed, it stays hidden.
   when you open an issue, not for all of them on every sync; Atlassian's rich
   text (ADF) is flattened to plain text with bullets and numbered lists. The
   popup shows the summary, description and comments first and the reference
-  fields last. GitHub PRs have no full view yet.
+  fields last. A GitHub PR's is 6 REST calls, so it isn't part of the sync
+  either; the failing checks come before the description, since they are what
+  you open your own PR for, and there is no diff: a review needs the browser.
 - **Outside text is cleaned** of control characters (escape sequences
   included) before it is stored or shown, so an email or issue can't mess
   with the terminal.
