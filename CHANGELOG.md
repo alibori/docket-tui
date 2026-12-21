@@ -3,6 +3,12 @@
 All notable changes. Versions follow [Semantic Versioning](https://semver.org);
 before 1.0, a minor version may change behaviour.
 
+## Unreleased
+
+### Fixed
+- When a reply can't be saved as a draft, the footer starts with the file that
+  has your text. Its path was cut off on macOS, where temporary folders are long.
+
 ## 0.6.0
 
 ### Removed

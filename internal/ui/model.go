@@ -163,6 +163,7 @@ type (
 		d    sources.Draft
 		none bool // the user wrote nothing
 		err  error
+		kept string // the file with the reply, if it couldn't be saved
 	}
 	// replyFileMsg: the file the user writes a reply in is ready to edit.
 	replyFileMsg struct {
@@ -505,8 +506,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case draftMsg:
 		delete(m.drafting, msg.it.ID)
 		if msg.err != nil {
-			slog.Warn("draft", "id", msg.it.ID, "err", msg.err)
+			slog.Warn("draft", "id", msg.it.ID, "err", msg.err, "kept", msg.kept)
 			m.flash, m.flashErr = "Draft for “"+msg.it.Title+"” failed: "+msg.err.Error(), true
+			if msg.kept != "" { // the path first: it is long on macOS, and the footer cuts the end
+				m.flash = "Your reply is in " + msg.kept + ": " + msg.err.Error()
+			}
 			return m, nil
 		}
 		if msg.none {
@@ -1273,7 +1277,7 @@ func (m *Model) saveReply(msg replyWrittenMsg) tea.Cmd {
 	m.flash, m.flashErr = "Saving your reply…", false
 	return m.job(func(ctx context.Context) tea.Msg {
 		kept := func(err error) tea.Msg {
-			return draftMsg{it: msg.it, err: fmt.Errorf("your text is in %s: %w", msg.path, err)}
+			return draftMsg{it: msg.it, err: err, kept: msg.path}
 		}
 		if msg.err != nil {
 			return kept(fmt.Errorf("the editor failed: %w", msg.err))

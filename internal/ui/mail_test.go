@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/alibori/docket-tui/internal/config"
+	"github.com/alibori/docket-tui/internal/model"
 	"github.com/alibori/docket-tui/internal/sources"
 	"github.com/alibori/docket-tui/internal/store"
 )
@@ -199,5 +201,24 @@ func TestWriteReply(t *testing.T) {
 				t.Errorf("%d still drafting", n)
 			}
 		})
+	}
+}
+
+// A reply that wasn't saved is in a file: its whole path shows, also with the
+// long temporary folders of macOS on a normal terminal.
+func TestKeptReplyPathFits(t *testing.T) {
+	m, st, _, screen := mailUI(t, nil)
+	*m, _ = (*m).Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	items, err := st.Items()
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(items, func(it model.Item) bool { return it.Kind == model.KindMessage })
+	const path = "/var/folders/df/7tq0w1x53kz8v9_2m4n6p8r00000gn/T/docket-reply-1234567890.txt"
+	var save tea.Cmd
+	*m, save = (*m).Update(replyWrittenMsg{it: items[i], path: path, err: errors.New("exit status 1")})
+	feed(t, m, save)
+	if s := screen(); !strings.Contains(s, path) {
+		t.Errorf("the path is cut:\n%s", s)
 	}
 }
