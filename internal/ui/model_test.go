@@ -1096,6 +1096,49 @@ func TestMidnight(t *testing.T) {
 	}
 }
 
+// A notice gives the footer back to the keys after flashFor; a failure
+// stays until a key is pressed.
+func TestNoticeExpires(t *testing.T) {
+	st, _ := store.Open(":memory:")
+	defer st.Close()
+	var m tea.Model = New(Options{Store: st, Config: config.Config{},
+		Sources: func(config.Config) ([]sources.Instance, error) { return sources.DemoInstances(), nil }})
+	send := func(msg tea.Msg) { m, _ = m.Update(msg) }
+	footer := func() string { return ansi.Strip(m.(Model).footer()) }
+	start := time.Now()
+	at := func(sec int) { send(clockMsg(start.Add(time.Duration(sec) * time.Second))) }
+	send(tea.WindowSizeMsg{Width: 100, Height: 30})
+	keysLine := footer()
+
+	send(dismissMsg{title: "one"})
+	at(0)
+	at(9)
+	if !strings.Contains(footer(), "one") {
+		t.Errorf("notice gone too soon: %q", footer())
+	}
+	send(dismissMsg{title: "two"}) // a newer notice gets its own full time
+	at(10)
+	at(19)
+	if !strings.Contains(footer(), "two") {
+		t.Errorf("newer notice gone too soon: %q", footer())
+	}
+	at(20)
+	if footer() != keysLine {
+		t.Errorf("footer %q, want the keys %q", footer(), keysLine)
+	}
+
+	send(flashMsg("it failed"))
+	at(21)
+	at(60)
+	if !strings.Contains(footer(), "it failed") {
+		t.Errorf("failure gone without a key: %q", footer())
+	}
+	send(tea.KeyPressMsg{Code: 'j', Text: "j"})
+	if footer() != keysLine {
+		t.Errorf("after a key: %q, want the keys", footer())
+	}
+}
+
 // At the 60×15 minimum a six-week month still shows its last week.
 func TestMonthShortTerminal(t *testing.T) {
 	st, _ := store.Open(":memory:")

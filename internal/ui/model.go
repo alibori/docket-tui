@@ -63,7 +63,7 @@ type Options struct {
 	Theme   config.Theme
 	Profile string // shown at the start of the status bar; "" = the default one
 	Version string // docket's own, shown at the end of the status bar
-	Notice  string // shown in the footer until the first key press
+	Notice  string // shown in the footer until the first key press, or for flashFor if not NoticeErr
 	// Ctx is cancelled when docket quits: running syncs (and the
 	// programs they run) stop. Jobs counts them so main can wait for that.
 	Ctx       context.Context
@@ -115,7 +115,11 @@ type Model struct {
 
 	flash    string
 	flashErr bool // flash is a failure (red), not a notice
-	w, h     int
+	// flashSeen is the flash the clock last saw and flashAt when it first
+	// did, so a notice can go after flashFor.
+	flashSeen string
+	flashAt   time.Time
+	w, h      int
 }
 
 type (
@@ -188,6 +192,10 @@ type (
 // peekDelay is how long the selection must rest on an item before the side
 // panel loads its full view: holding j through a list fetches nothing.
 const peekDelay = 300 * time.Millisecond
+
+// flashFor is how long a notice covers the keys in the footer. Failures
+// stay until a key is pressed: they may come while nobody is looking.
+const flashFor = 10 * time.Second
 
 // New builds the UI from opts, building the configured sources; ones with
 // problems are left out and named in the footer.
@@ -421,6 +429,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(m.refreshOne(in), m.tick(in))
 	case clockMsg:
 		m.setNow(time.Time(msg))
+		m.expireFlash()
 		return m, clock()
 	case flashMsg:
 		m.flash, m.flashErr = string(msg), true
@@ -530,7 +539,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	m.flash = ""
+	m.flash, m.flashSeen = "", ""
 	armed := m.quitAsk
 	m.quitAsk = false
 	if msg.String() == "ctrl+c" {
@@ -827,6 +836,17 @@ func (m *Model) setNow(t time.Time) {
 		m.cursor = model.StartOfDay(t)
 	}
 	m.now = t
+}
+
+// expireFlash clears a notice the clock first saw flashFor ago. Going by
+// its text, every place that sets a flash gets this without a timer.
+func (m *Model) expireFlash() {
+	switch {
+	case m.flash != m.flashSeen:
+		m.flashSeen, m.flashAt = m.flash, m.now
+	case !m.flashErr && m.now.Sub(m.flashAt) >= flashFor:
+		m.flash, m.flashSeen = "", ""
+	}
 }
 
 // setView switches the Agenda view; d, w and m always lead to the Agenda.

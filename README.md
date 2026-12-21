@@ -488,7 +488,8 @@ source still returns it) to bring back any one, and
   read by an AI, which wait for `enter`. The header holds state, not keys: keys are
   only in the footer, which shows those of whatever is on screen (a
   popup's included) in order of use, dropping whole ones that don't fit,
-  and fully in `?`, which also explains the symbols and shows each
+  and fully in `?`. A notice there gives way to the keys after 10 s or at
+  the next key; a failure waits for a key, so it isn't missed. `?` also explains the symbols and shows each
   source's state, and scrolls when it doesn't fit. The status bar has the
   position (`3 of 14`), one "synced" age for the sources `r` refreshes,
   on-demand sources by name, and only otherwise what is running (with

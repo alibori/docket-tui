@@ -17,6 +17,8 @@ before 1.0, a minor version may change behaviour.
   press `o` in the list of sources. See the README.
 
 ### Fixed
+- Notices in the footer, like "Settings saved.", go away after 10 seconds, so
+  the keys show again. Failures stay until you press a key.
 - A source deleted while it was syncing no longer comes back.
 - A source edited while it was syncing is checked again right away with its
   new settings.

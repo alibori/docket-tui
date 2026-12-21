@@ -422,7 +422,8 @@ func (m Model) statusBar() string {
 
 // footer holds the keys of whatever has them now: the reply or search
 // prompt, a popup, or the list. It is the only place keys are listed
-// (besides ?), and a message replaces it until the next key.
+// (besides ?), and a message replaces it until the next key; a notice only
+// for flashFor.
 func (m Model) footer() string {
 	switch {
 	case m.replying != nil:
