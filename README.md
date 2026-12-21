@@ -437,7 +437,9 @@ source still returns it) to bring back any one, and
 - **Sync = one `tea.Cmd` per source.** `tea.Batch` runs them concurrently;
   each one writes its own result to SQLite and reports back, so a failing source
   only turns its own status-bar entry red. Pressing `r` while a source is still
-  syncing does not start it twice.
+  syncing does not start it twice. Editing or deleting a source stops its
+  running sync, which has the old settings; the next sync waits for it to end,
+  so old items can't replace new ones or bring a deleted source back.
 - **Each sync replaces that source's items** (keyed by `Source.Name()`), so
   closed issues, merged PRs and read mail disappear. `last_sync` is the start
   time of the last successful sync and is passed as `since`; a failed sync

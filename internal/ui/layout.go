@@ -327,8 +327,8 @@ func (m Model) sourcesBlock(w int) string {
 		name := in.Name
 		s := m.syncs[name]
 		state := "synced " + ago(s.Last, m.now)
-		if start, ok := m.running[name]; ok {
-			state = "syncing… " + elapsed(start, m.now)
+		if run, ok := m.running[name]; ok {
+			state = "syncing… " + elapsed(run.start, m.now)
 		} else if s.Err != "" {
 			state = "failed"
 		}
@@ -374,10 +374,10 @@ func (m Model) statusBar() string {
 	failed := false
 	for _, in := range m.srcs {
 		s, label := m.syncs[in.Name], m.label(in.Name)
-		start, running := m.running[in.Name]
+		run, running := m.running[in.Name]
 		switch {
 		case running:
-			parts = append(parts, m.st.soft.Render(label+" syncing… "+elapsed(start, m.now)))
+			parts = append(parts, m.st.soft.Render(label+" syncing… "+elapsed(run.start, m.now)))
 		case s.Err != "":
 			failed = true
 			parts = append(parts, m.st.err.Render(label+" failed"))

@@ -3,6 +3,13 @@
 All notable changes. Versions follow [Semantic Versioning](https://semver.org);
 before 1.0, a minor version may change behaviour.
 
+## Unreleased
+
+### Fixed
+- A source deleted while it was syncing no longer comes back.
+- A source edited while it was syncing is checked again right away with its
+  new settings.
+
 ## 0.5.0
 
 ### Moved out

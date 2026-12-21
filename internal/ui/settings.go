@@ -51,9 +51,10 @@ type settingsForm struct {
 }
 
 type settingsSavedMsg struct {
-	cfg  config.Config
-	srcs []sources.Instance // built from cfg
-	err  error
+	cfg     config.Config
+	srcs    []sources.Instance // built from cfg
+	changed string             // the source that was added, edited or deleted
+	err     error
 }
 
 // savedSecretsMsg says which secret fields of source have a saved value
@@ -259,17 +260,18 @@ func (m Model) saveSource() tea.Cmd {
 		if err := config.Save(path, cfg); err != nil {
 			return settingsSavedMsg{err: err}
 		}
-		return applied(cfg, build)
+		return applied(cfg, src.Name, build)
 	})
 }
 
-// applied is the message for a saved cfg, with its sources built.
-func applied(cfg config.Config, build func(config.Config) ([]sources.Instance, error)) settingsSavedMsg {
+// applied is the message for a saved cfg, with its sources built; changed
+// is the source that differs.
+func applied(cfg config.Config, changed string, build func(config.Config) ([]sources.Instance, error)) settingsSavedMsg {
 	srcs, err := build(cfg)
 	if err != nil {
 		slog.Warn("sources left out", "err", err)
 	}
-	return settingsSavedMsg{cfg: cfg, srcs: srcs}
+	return settingsSavedMsg{cfg: cfg, srcs: srcs, changed: changed}
 }
 
 // deleteSource removes src from the config, its secrets from the keyring
@@ -292,7 +294,7 @@ func (m Model) deleteSource(src config.Source) tea.Cmd {
 		if err := st.Keep(cfg.Names()); err != nil {
 			slog.Warn("forget deleted source", "source", src.Name, "err", err)
 		}
-		return applied(cfg, build)
+		return applied(cfg, src.Name, build)
 	})
 }
 

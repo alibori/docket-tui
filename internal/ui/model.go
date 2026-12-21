@@ -94,7 +94,7 @@ type Model struct {
 	st       styles
 	items    []model.Item
 	syncs    map[string]store.SyncState
-	running  map[string]time.Time // sources syncing now, since when
+	running  map[string]syncRun // sources syncing now
 
 	view   viewKind
 	cursor time.Time // focused day; also anchors week and month
@@ -124,10 +124,13 @@ type (
 		syncs map[string]store.SyncState
 		err   error
 	}
-	syncDoneMsg refresh.Result
-	refreshMsg  struct{ all bool }
-	clockMsg    time.Time
-	tickMsg     struct {
+	syncDoneMsg struct {
+		source string
+		done   chan struct{} // which run ended: a stopped one may end after the next has started
+	}
+	refreshMsg struct{ all bool }
+	clockMsg   time.Time
+	tickMsg    struct {
 		gen  int
 		name string // the instance to refresh
 	}
@@ -152,6 +155,14 @@ type (
 		err error
 	}
 )
+
+// syncRun is one sync of a source in the background.
+type syncRun struct {
+	start   time.Time
+	cancel  context.CancelFunc
+	stopped bool          // its source was edited: the next sync may start, after this one
+	done    chan struct{} // closed when it has ended and writes nothing more
+}
 
 type detailEntry struct {
 	loading bool
@@ -210,7 +221,7 @@ func New(opts Options) Model {
 		srcs:     srcs,
 		st:       newStyles(true, opts.Theme, names(srcs)),
 		syncs:    map[string]store.SyncState{},
-		running:  map[string]time.Time{},
+		running:  map[string]syncRun{},
 		details:  map[string]detailEntry{},
 		presetOn: loadPresets(opts.Store),
 		dark:     true,
@@ -320,14 +331,54 @@ func (m *Model) refresh(all bool) tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-// refreshOne syncs one source in the background, unless it is running.
+// refreshOne syncs one source in the background, unless it is running. A
+// stopped sync is waited for, so its items can't replace the new ones.
 func (m *Model) refreshOne(in sources.Instance) tea.Cmd {
-	if _, ok := m.running[in.Name]; ok {
+	old, ok := m.running[in.Name]
+	if ok && !old.stopped {
 		return nil
 	}
-	m.running[in.Name] = time.Now()
+	ctx, cancel := context.WithCancel(m.opts.Ctx)
+	done := make(chan struct{})
+	m.running[in.Name] = syncRun{start: time.Now(), cancel: cancel, done: done}
 	st := m.opts.Store
-	return m.job(func(ctx context.Context) tea.Msg { return syncDoneMsg(refresh.Run(ctx, st, in)) })
+	return m.job(func(context.Context) tea.Msg {
+		defer close(done)
+		defer cancel()
+		if ok {
+			<-old.done
+		}
+		refresh.Run(ctx, st, in) // logs and stores how it went
+		return syncDoneMsg{source: in.Name, done: done}
+	})
+}
+
+// sourceChanged stops the sync of the source called name, just edited or
+// deleted: it runs with the old settings. An edited source syncs again; a
+// deleted one is forgotten once more, as that sync may have stored items.
+func (m *Model) sourceChanged(name string) tea.Cmd {
+	run, ok := m.running[name]
+	if !ok {
+		return nil
+	}
+	run.cancel()
+	if _, i := m.cfg.Find(name); i < 0 {
+		delete(m.running, name)
+		st, keep, load := m.opts.Store, m.cfg.Names(), m.load
+		return m.job(func(context.Context) tea.Msg {
+			<-run.done
+			if err := st.Keep(keep); err != nil {
+				slog.Warn("forget deleted source", "source", name, "err", err)
+			}
+			return load()
+		})
+	}
+	run.stopped = true
+	m.running[name] = run
+	if in, ok := m.inst(name); ok { // also an on-demand one: the user had asked for it
+		return m.refreshOne(in)
+	}
+	return nil
 }
 
 // Update handles one message; slow work goes out as a job (m.job).
@@ -356,7 +407,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.peek()
 	case syncDoneMsg:
-		delete(m.running, msg.Source)
+		if m.running[msg.source].done == msg.done {
+			delete(m.running, msg.source)
+		}
 		return m, m.load
 	case refreshMsg:
 		return m, m.refresh(msg.all)
@@ -437,8 +490,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.st = newStyles(m.dark, m.opts.Theme, names(m.srcs))
 		m.flash, m.flashErr = "Settings saved.", false
 		m.tickGen++ // timers start over with the new sources and intervals
+		changed := m.sourceChanged(msg.changed)
 		// load: a deleted source's items are gone from the cache.
-		return m, tea.Batch(m.load, m.refresh(false), m.ticks())
+		return m, tea.Batch(m.load, changed, m.refresh(false), m.ticks())
 	case savedSecretsMsg:
 		if f := m.settings; m.mode == modeSettings && f.screen == scrEdit && !f.isNew && f.src.Name == msg.source {
 			for i, fd := range f.fields {

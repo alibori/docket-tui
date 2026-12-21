@@ -1161,3 +1161,142 @@ func TestStatusBarProfile(t *testing.T) {
 		}
 	}
 }
+
+// heldSource is a sync that ignores being cancelled and ends only once
+// released, then returns one item: the worst case for a changed source.
+type heldSource struct {
+	id               string
+	started, release chan struct{}
+}
+
+func newHeld(id string) heldSource {
+	return heldSource{id, make(chan struct{}, 9), make(chan struct{})}
+}
+
+func (h heldSource) Fetch(context.Context, time.Time) ([]model.Item, error) {
+	h.started <- struct{}{}
+	<-h.release
+	return []model.Item{{ID: h.id, Kind: model.KindIssue, Title: h.id}}, nil
+}
+
+// changedSource is a model on the settings list whose one source, github,
+// is before until a change is saved and after from then on. pump runs what
+// Update returns, like the runtime, until done or the time is up.
+func changedSource(t *testing.T, onDemand bool, before, after heldSource) (send func(tea.Msg), pump func(time.Duration, func() bool) bool, cur func() Model) {
+	keyring.MockInit()
+	st, _ := store.Open(":memory:")
+	t.Cleanup(func() { st.Close() })
+	src := before
+	var m tea.Model = New(Options{
+		Store: st, ConfigPath: filepath.Join(t.TempDir(), "config.toml"),
+		Config: config.Config{Sources: []config.Source{{Name: "github", Type: "github", Values: sources.Settings{}}}},
+		Sources: func(c config.Config) ([]sources.Instance, error) {
+			var out []sources.Instance
+			for _, s := range c.Sources {
+				out = append(out, sources.Instance{Name: s.Name, Label: "GitHub", Src: src, OnDemand: onDemand})
+			}
+			src = after
+			return out, nil
+		},
+	})
+	msgs := make(chan tea.Msg, 100)
+	run := func(cmd tea.Cmd) {
+		if cmd != nil {
+			go func() { msgs <- cmd() }()
+		}
+	}
+	send = func(msg tea.Msg) {
+		if b, ok := msg.(tea.BatchMsg); ok {
+			for _, c := range b {
+				run(c)
+			}
+			return
+		}
+		var cmd tea.Cmd
+		m, cmd = m.Update(msg)
+		run(cmd)
+	}
+	pump = func(limit time.Duration, done func() bool) bool {
+		for end := time.After(limit); !done(); {
+			select {
+			case msg := <-msgs:
+				send(msg)
+			case <-time.After(5 * time.Millisecond):
+			case <-end:
+				return false
+			}
+		}
+		return true
+	}
+	send(tea.WindowSizeMsg{Width: 120, Height: 40})
+	send(tea.KeyPressMsg{Text: "s", Code: 's'})
+	return send, pump, func() Model { return m.(Model) }
+}
+
+// A source deleted while it syncs stays deleted when that sync ends.
+func TestDeleteWhileSyncing(t *testing.T) {
+	old := newHeld("old")
+	send, pump, cur := changedSource(t, false, old, old)
+	send(refreshMsg{})
+	<-old.started
+	send(tea.KeyPressMsg{Text: "x", Code: 'x'})
+	send(tea.KeyPressMsg{Text: "y", Code: 'y'})
+	if !pump(5*time.Second, func() bool { return len(cur().cfg.Sources) == 0 }) {
+		t.Fatal("not deleted")
+	}
+	close(old.release)
+	pump(200*time.Millisecond, func() bool { return false })
+	items, _ := cur().opts.Store.Items()
+	syncs, _ := cur().opts.Store.Syncs()
+	if len(items) != 0 || len(syncs) != 0 || len(cur().items) != 0 {
+		t.Errorf("came back: items %+v, syncs %+v, shown %+v", items, syncs, cur().items)
+	}
+}
+
+// A source edited while it syncs is fetched again with its new settings,
+// once the old sync has ended; the old one's end doesn't pass for the new's.
+func TestEditWhileSyncing(t *testing.T) {
+	for _, onDemand := range []bool{false, true} {
+		t.Run(fmt.Sprintf("onDemand=%v", onDemand), func(t *testing.T) {
+			old, edited := newHeld("old"), newHeld("new")
+			send, pump, cur := changedSource(t, onDemand, old, edited)
+			send(refreshMsg{all: true})
+			<-old.started
+			send(tea.KeyPressMsg{Code: tea.KeyEnter})
+			send(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+			if !pump(5*time.Second, func() bool { return cur().settings.screen == scrList }) {
+				t.Fatalf("not saved: %s", cur().settings.err)
+			}
+			if len(edited.started) != 0 {
+				t.Error("the new sync didn't wait for the old one")
+			}
+			close(old.release)
+			if !pump(2*time.Second, func() bool { return len(edited.started) == 1 }) {
+				t.Fatal("not fetched with the new settings")
+			}
+			pump(100*time.Millisecond, func() bool { return false }) // the old sync reports back
+			if _, ok := cur().running["github"]; !ok {
+				t.Error("the old sync's end marked the new one done")
+			}
+			close(edited.release)
+			if !pump(2*time.Second, func() bool { return len(cur().items) == 1 && cur().items[0].Title == "new" }) {
+				t.Errorf("items: %+v", cur().items)
+			}
+		})
+	}
+}
+
+// Saving an on-demand source that isn't syncing doesn't run it.
+func TestEditIdleOnDemand(t *testing.T) {
+	old, edited := newHeld("old"), newHeld("new")
+	send, pump, cur := changedSource(t, true, old, edited)
+	send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	send(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+	if !pump(5*time.Second, func() bool { return cur().settings.screen == scrList }) {
+		t.Fatalf("not saved: %s", cur().settings.err)
+	}
+	pump(100*time.Millisecond, func() bool { return false })
+	if len(edited.started) != 0 {
+		t.Error("ran without being asked")
+	}
+}
