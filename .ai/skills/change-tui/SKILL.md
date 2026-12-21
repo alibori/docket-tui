@@ -13,8 +13,8 @@ description: Change docket's terminal UI (Bubble Tea v2) - keys, tabs, Day/Week/
   `statusBar`, `footer`, `hint`), `tabs.go` (tabs, `listLine`, `cell`),
   `day.go` / `week.go` / `month.go`, `detail.go`, `filters.go`
   (`tabPresets`), `settings.go`, `styles.go` (`palette`), `keys.go`.
-- README sections **Keys** and **Design decisions** (Layout, Filters, Tabs,
-  Colours).
+- `docs/keys.md` and the **Screens** section of `docs/design.md` (Layout,
+  Filters, Tabs, Colours).
 
 ## 2. Failing test first
 
@@ -33,12 +33,12 @@ description: Change docket's terminal UI (Bubble Tea v2) - keys, tabs, Day/Week/
 - **Keys belong to one `uiMode`.** Add a mode only for a new screen that
   takes all keys; check `onKey`, `render` and `logoImage` agree.
 - A new key: add it to `keys.go`, handle it in `onKey`, list it in
-  `helpView` (and in `footer` if it is common there), and in the README
-  Keys table. Don't reuse a key already bound in the same mode.
+  `helpView` (and in `footer` if it is common there), and in the
+  table of `docs/keys.md` (and `README.md` if it is a main key). Don't reuse a key already bound in the same mode.
 - Colours only from `palette` (theme-able); never paint the terminal
   background. Red only for the active view and today (`accent`) and for
   failures and overdue (`error`). A new themeable colour also needs `config.Theme`, `newPalette`,
-  README Themes block and `TestPaletteTheme`.
+  the Themes block of `docs/configuration.md` and `TestPaletteTheme`.
 - Widths: use `fit`, `spread`, `ansi`-aware helpers; check 60×15 (minimum)
   and ≥110 columns (detail panel appears).
 - Wording: plain, no internal names, leave empty fields out

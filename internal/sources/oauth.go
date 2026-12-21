@@ -52,7 +52,7 @@ func (s IMAP) SignIn(ctx context.Context) (string, func() (string, error), error
 }
 
 // googleOAuth signs in to Gmail as an app the user registered with Google:
-// docket has none of its own (see the README's design decisions).
+// docket has none of its own (see docs/design.md).
 type googleOAuth struct {
 	User, ClientID, ClientSecret string
 	RefreshToken                 string // "" until signed in

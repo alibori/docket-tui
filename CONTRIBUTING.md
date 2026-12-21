@@ -25,7 +25,7 @@ and ids out of fixtures.
 [AGENTS.md](AGENTS.md) and [.ai/guidelines](.ai/guidelines) describe the
 architecture, the invariants, the conventions and the security rules (they
 are written for coding agents, and read just as well for people). The
-README's **Design decisions** say why things are the way they are: read the
+[design decisions](docs/design.md) say why things are the way they are: read the
 ones your change touches.
 
 Some things that surprise people:
@@ -40,8 +40,8 @@ Some things that surprise people:
 
 1. Fork, and make a branch from `main`.
 2. One logical change per pull request, with a test that fails without it.
-3. Update the README in the same change for anything a user sees
-   (keys, config, flags), and add a **Design decisions** bullet for a choice
+3. Update the README or [docs](docs) in the same change for anything a user sees
+   (keys, config, flags), and add a [design decisions](docs/design.md) bullet for a choice
    someone might later undo.
 4. `make test` and `make lint` pass; `gofmt -l .` prints nothing.
 5. Commit messages follow [Conventional Commits](https://www.conventionalcommits.org)

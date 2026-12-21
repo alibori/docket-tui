@@ -1,0 +1,73 @@
+# Keys
+
+| Key            | Action                                           |
+| -------------- | ------------------------------------------------ |
+| `1` `2` `3` `4`, `tab` `shift+tab` | tabs: Agenda, Issues, Code, Inbox |
+| `d` `w` `m`    | Agenda by day / week / month                     |
+| `←` `→`, `h` `l` | previous / next day or week (Month: day)       |
+| `t`            | Agenda, today (from any tab)                     |
+| `↑` `↓`, `j` `k` | move selection (Month: a week)                 |
+| `pgup` `pgdn`  | a page (Month: previous / next month)            |
+| `g` `G`, `home` `end` | first / last item                         |
+| `enter`        | details (with description and comments where the source has them; Month: open that day) |
+| `←` `→`        | in the details: previous / next item             |
+| `↑ ↓` `space`  | in the details or help: scroll                   |
+| `esc`          | close details / help, clear the search           |
+| `o`            | open the item URL in the browser (`$BROWSER` if set, else `xdg-open` / `open`) |
+| `x` / `u`      | dismiss (messages: mark done) / undo the last dismiss or snooze |
+| `p`            | pick to work on today / take it back             |
+| `z` / `Z`      | snooze: hide until tomorrow / next Monday        |
+| `U`            | dismissed and snoozed items: `enter` brings one back |
+| `D`            | message: draft a reply (saved as a draft, never sent), if its source can; for IMAP mail you write it in your editor |
+| `I`            | message: mark as read at the source, if it can   |
+| `L`            | Gmail over IMAP: label the thread                |
+| `#`            | IMAP mail: move to the trash                     |
+| `e`            | in a message thread: expand / fold older messages |
+| `r` / `R`      | refresh / also on-demand sources (like mail read by an AI) |
+| `/`            | search titles, statuses, sources and mail (enter keeps it, esc clears it) |
+| `f`            | this tab's filters, see [Filters](design.md#screens) |
+| `s`            | settings. Sources: add (`a`), edit (`enter`), delete (`x`), sign in to Gmail (`o`); `→` for notifications: choose (`enter`), test (`t`) |
+| `?`            | help                                             |
+| `q`            | quit (asks again while a reply is drafted or mail is being changed) |
+
+The footer always lists the keys of what is on screen, as many as fit;
+`?` lists them all. In the details, `x`, `z`, `I` and `← →` keep the popup open
+on the next item, so you can go through a list without leaving it; a
+mail's thread only loads when you press `enter` there, since reading it
+with an on-demand source takes a slow run, and `esc` while it loads stops that run.
+
+Picking (`p`, on any tab or in the details) puts an item in **Picked**, at
+the top of today's Day view, in the order you pick them: your plan for the
+day, rather than what the trackers find important. Any item can go there,
+also one without a due date or a mail that asks nothing, and the filters
+don't hide it (only a search and "Hide finished" do). It stays, over the
+coming days too, until you press `p` again or its source no longer lists it;
+the heading says how many are from before today. Only docket knows of it.
+
+Dismissing (`x`) only hides the item in docket: its source is not
+touched. It stays hidden across syncs and restarts; `u` brings back the last
+ones you hid this session, `U` lists every hidden item (while its
+source still returns it) to bring back any one, and
+`docket --reset-dismissed` brings back all.
+
+Snoozing hides an item the same way, but only until tomorrow (`z`) or next
+Monday (`Z`); `U` says until when.
+
+A hidden item also comes back by itself when it asks for you again: it
+starts to need you (the checks of your pull request now fail), or its source
+stopped listing it and lists it again (you reviewed, and your review is
+requested once more). docket has to see it gone for that: if both happen
+between two refreshes, or while docket is closed, it stays hidden.
+
+## Troubleshooting
+
+- A red source in the status bar (`Jira failed`) has its full error, and
+  each source's last sync, in `?`.
+- `docket --print` (add `--all` for on-demand sources such as mail) runs the sources outside the TUI
+  and prints errors plainly.
+- Details, including any items dropped as invalid, are in
+  `~/.local/state/docket/docket.log`.
+- docket needs a terminal of at least 60×15; the detail panel on the right
+  appears from 110 columns, a third of the width (at least 38 columns).
+- `o` does nothing visible (WSL, a minimal Linux): set `$BROWSER` to the
+  program that opens links, e.g. `BROWSER=wslview`.

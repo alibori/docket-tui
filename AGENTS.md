@@ -1,8 +1,19 @@
 # docket — agent instructions
 
 docket is a terminal planner in Go: issues, code reviews and mail from
-configured sources (Jira, GitHub, IMAP mail, any JSON command), shown by day, week and month. `README.md` is the user manual and
-holds the **Design decisions**: read the ones that touch your change.
+configured sources (Jira, GitHub, IMAP mail, any JSON command), shown by day, week and month. `README.md` is a short
+introduction; the manual and the design decisions are in `docs/`. They aren't
+loaded for you: open the ones your change touches before you plan, and update
+them in the same change.
+
+| File                      | Holds                                                   | Read and update it when you change |
+| ------------------------- | ------------------------------------------------------- | ---------------------------------- |
+| `README.md`               | what docket is, install, source types, main keys        | install, the list of source types, a main key |
+| `docs/configuration.md`   | flags, files, profiles, `config.toml`, themes, notifications | a flag, path, setting, theme colour or notification |
+| `docs/sources.md`         | setup and behaviour of GitHub, Bitbucket, Jira, IMAP    | a built-in source                  |
+| `docs/command-sources.md` | the JSON protocol, item fields, optional commands, mail with an AI | command sources or `model.Item` |
+| `docs/keys.md`            | every key, pick/dismiss/snooze, troubleshooting         | a key, or what a user does when something fails |
+| `docs/design.md`          | **Design decisions**: why things are as they are        | anything: read its section first, add a bullet for a choice someone might undo |
 
 Everything for agents lives in `.ai/`:
 

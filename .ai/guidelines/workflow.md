@@ -3,8 +3,8 @@
 Every change goes plan → OK → failing test → code → passing test → handoff.
 
 1. **Plan.** Read the code the change touches end to end, the guidelines,
-   the matching skill from `AGENTS.md` and the README design decisions about
-   it. For a bug, find the root cause and grep every caller of the function
+   the matching skill from `AGENTS.md`, the design decisions about it
+   (`docs/design.md`) and the other `docs/` files that `AGENTS.md` lists for it. For a bug, find the root cause and grep every caller of the function
    you'll change: fix it once where they meet. Then show a short plan: what
    changes, which files, which tests, open questions. Push back on changes
    that seem wrong or conflict with a design decision or invariant.

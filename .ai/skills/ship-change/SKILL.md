@@ -1,6 +1,6 @@
 ---
 name: ship-change
-description: Finish a docket change - build, race tests, lint, docs (README keys/config/design decisions), and a Conventional Commit when the user asks to commit. Use at the end of every code change in docket, before saying it's done.
+description: Finish a docket change - build, race tests, lint, docs (README and docs/), and a Conventional Commit when the user asks to commit. Use at the end of every code change in docket, before saying it's done.
 ---
 
 # Ship a change
@@ -36,9 +36,10 @@ make lint            # golangci-lint v2
 
 ## 3. Document
 
-- README: Keys table, config examples, flags, Troubleshooting for anything
-  a user sees differently.
-- README **Design decisions**: one bullet with the *why* for any choice a
+- Anything a user sees differently: the file in `docs/` that the table in
+  `AGENTS.md` gives for it, and `README.md` if it is mentioned there. Keep
+  the README short: details go in `docs/`.
+- `docs/design.md`: one bullet, in its section, with the *why* for any choice a
   later change might undo.
 - `.ai/` itself: if you changed an invariant, a package's role, or a
   workflow a skill describes, update that file in the same commit.

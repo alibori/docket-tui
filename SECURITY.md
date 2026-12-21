@@ -42,4 +42,4 @@ the same place, so this trusts the project's GitHub account. It never runs
 by itself.
 
 docket itself runs no AI. A command source of yours may: see
-[Mail with an AI](README.md#mail-with-an-ai) for what to watch for.
+[Mail with an AI](docs/command-sources.md#mail-with-an-ai) for what to watch for.

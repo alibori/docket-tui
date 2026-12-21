@@ -1,14 +1,14 @@
 ---
 name: add-source-type
-description: Add a built-in source type to docket (e.g. Linear, GitLab, Google Calendar) - a Source implementation, its registry entry, a fake-server test and README docs. Use when asked to support a new backend natively. Not for one-off integrations, which a `command` source covers.
+description: Add a built-in source type to docket (e.g. Linear, GitLab, Google Calendar) - a Source implementation, its registry entry, a fake-server test and docs. Use when asked to support a new backend natively. Not for one-off integrations, which a `command` source covers.
 ---
 
 # Add a source type
 
 ## 0. Does it need to exist?
 
-A `command` source (any program printing a JSON array, README "Command
-sources") already covers most backends without touching docket. Build a type
+A `command` source (any program printing a JSON array, see
+`docs/command-sources.md`) already covers most backends without touching docket. Build a type
 only if it needs something a command can't give: secrets in the keyring and
 a settings form, `Details` on `enter`, or actions. If unsure, ask the user.
 
@@ -39,7 +39,7 @@ a settings form, `Details` on `enter`, or actions. If unsure, ask the user.
   starts with the human key (`PROJ-123 …`, `owner/repo#42 …`) so `/` finds it.
 - Set `Kind` (decides the tab), `Status` in plain words, `Stage`
   (`todo/doing/done`, so "Hide finished" works), `Priority` 0–5 per the
-  README scale, `Due` if any, `URL` only if `http(s)`.
+  scales in `docs/design.md`, `Due` if any, `URL` only if `http(s)`.
 - Honour `ctx` on every request. Bound pages and concurrency; log
   (`slog`) when results are cut, as GitHub does past 100.
 - Errors a user will see in the footer: short, say what to fix.
@@ -61,8 +61,9 @@ a settings form, `Details` on `enter`, or actions. If unsure, ask the user.
 
 ## 5. Document and ship
 
-- README: the Sources table, a `[sources.<name>]` example in the config
-  block, a section on what it shows and how to get a token, and
-  Design decisions for API choices (endpoint, paging limits, priority map).
+- The source tables in `README.md` and `docs/sources.md`; a section in
+  `docs/sources.md` on what it shows and how to get a token; a
+  `[sources.<name>]` example in `docs/configuration.md`; and bullets in
+  `docs/design.md` for API choices (endpoint, paging limits, priority map).
 - Demo: only if the type brings a new kind or feature the demo can't show.
 - Then follow `ship-change`.
