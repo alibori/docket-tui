@@ -33,7 +33,8 @@ type IMAP struct {
 	Addr           string // host:port
 	StartTLS       bool   // upgrade a plain connection, else TLS from the start
 	User, Password string
-	Token          program // prints an OAuth access token, used instead of Password
+	Token          program      // prints an OAuth access token, used instead of Password
+	OAuth          *googleOAuth // a browser sign-in, used instead of Password; nil = none
 	Mailbox        string
 	Days           int         // how far back to look; 0 = no limit
 	TLS            *tls.Config // nil except in tests
@@ -58,6 +59,10 @@ func (s IMAP) connect(ctx context.Context, readOnly bool) (c *imapclient.Client,
 	token := ""
 	if s.Token.Path != "" {
 		if token, err = s.accessToken(ctx); err != nil {
+			return nil, 0, nil, err
+		}
+	} else if s.OAuth != nil {
+		if token, err = s.OAuth.accessToken(ctx); err != nil {
 			return nil, 0, nil, err
 		}
 	}
@@ -93,6 +98,10 @@ func (s IMAP) connect(ctx context.Context, readOnly bool) (c *imapclient.Client,
 	}
 	if token != "" {
 		if err = c.Authenticate(xoauth2{s.User, token}); err != nil {
+			if s.Token.Path == "" { // so it is OAuth's
+				s.OAuth.forget(token)
+				return nil, 0, nil, fmt.Errorf("gmail refused the sign-in: check that IMAP is allowed for %s, or sign in again as that user (press s, select this source and press o): %w", s.User, err)
+			}
 			return nil, 0, nil, fmt.Errorf("the mail server refused the token: check the username and the token command: %w", err)
 		}
 	} else if err = c.Login(s.User, s.Password).Wait(); err != nil {
@@ -356,9 +365,14 @@ var imapType = Type{
 		{Key: "username", Label: "Username", Placeholder: "you@example.com", Required: true,
 			Help: "Usually your whole email address."},
 		{Key: "password", Label: "Password", Kind: Secret, Placeholder: "paste an app password",
-			Help: "Make an app password for docket in your mail account's security settings; many providers (Gmail, iCloud, Fastmail…) refuse your normal one here. Leave it empty if you use a token command."},
+			Help: "Make an app password for docket in your mail account's security settings; many providers (Gmail, iCloud, Fastmail…) refuse your normal one here. Leave it empty if you use a token command or a client ID."},
 		{Key: "token_command", Label: "Token command", Placeholder: "for OAuth, e.g. oama access you@example.com",
 			Help: "Instead of a password, for accounts that only take OAuth (Outlook.com, Microsoft 365): a program that prints a current access token. It runs without a shell at every connection."},
+		{Key: "client_id", Label: "Google client ID", Placeholder: "for Gmail without app passwords",
+			Help: "Only for imap.gmail.com, instead of a password: the ID of a \"Desktop app\" client that you or your company made in Google Cloud. Save, then press o in the list of sources to sign in."},
+		{Key: "client_secret", Label: "Google secret", Kind: Secret, Placeholder: "paste the client secret",
+			Help: "The client secret that Google shows with the client ID."},
+		{Key: RefreshToken, Label: "Google sign-in", Kind: Secret, Hidden: true},
 		{Key: "mailbox", Label: "Mailbox", Default: "INBOX", Required: true,
 			Help: "The folder to list."},
 		{Key: "days", Label: "Days back", Kind: Number, Default: strconv.Itoa(DefaultMailDays),
@@ -379,10 +393,20 @@ var imapType = Type{
 		if err != nil {
 			return nil, fmt.Errorf("token command: %w", err)
 		}
-		if token.Path == "" && s.Str("password") == "" {
-			return nil, errors.New("fill in an app password, or a token command")
+		var oauth *googleOAuth
+		if id := s.Str("client_id"); id != "" && token.Path == "" {
+			if !strings.EqualFold(host, googleIMAP) { // the token must not go to another server
+				return nil, errors.New("the Google client ID only works with the server " + googleIMAP + ": use a token command for other servers")
+			}
+			if s.Str("client_secret") == "" {
+				return nil, errors.New("fill in the client secret that goes with the Google client ID")
+			}
+			oauth = newGoogleOAuth(s.Str("username"), id, s.Str("client_secret"), s.Str(RefreshToken))
 		}
-		return IMAP{Addr: addr, Token: token, StartTLS: port == "143", User: s.Str("username"), Password: s.Str("password"),
+		if token.Path == "" && oauth == nil && s.Str("password") == "" {
+			return nil, errors.New("fill in an app password, a token command or a Google client ID")
+		}
+		return IMAP{Addr: addr, Token: token, OAuth: oauth, StartTLS: port == "143", User: s.Str("username"), Password: s.Str("password"),
 			Mailbox: s.Str("mailbox"), Days: s.Int("days")}, nil
 	},
 }

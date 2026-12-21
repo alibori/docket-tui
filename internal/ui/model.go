@@ -493,6 +493,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		changed := m.sourceChanged(msg.changed)
 		// load: a deleted source's items are gone from the cache.
 		return m, tea.Batch(m.load, changed, m.refresh(false), m.ticks())
+	case signInReadyMsg:
+		return m, m.signInReady(msg)
+	case signInDoneMsg:
+		return m, m.signInDone(msg)
 	case savedSecretsMsg:
 		if f := m.settings; m.mode == modeSettings && f.screen == scrEdit && !f.isNew && f.src.Name == msg.source {
 			for i, fd := range f.fields {
@@ -1093,25 +1097,30 @@ func (m Model) openSelected() tea.Cmd {
 		return nil
 	}
 	url := it.URL
-	return func() tea.Msg {
-		// Only hand real web links to the opener: URLs from sources are untrusted.
-		if !strings.HasPrefix(url, "https://") && !strings.HasPrefix(url, "http://") {
-			return flashMsg("This item has no link to open.")
-		}
-		cmd := exec.Command("xdg-open", url)
-		if runtime.GOOS == "darwin" {
-			cmd = exec.Command("open", url)
-		}
-		if b := strings.Fields(os.Getenv("BROWSER")); len(b) > 0 { // e.g. wslview on WSL; run without a shell
-			cmd = exec.Command(b[0], append(b[1:], url)...)
-		}
-		if err := cmd.Start(); err != nil {
-			slog.Error("open url", "url", url, "err", err)
-			return flashMsg("open failed: " + err.Error())
-		}
-		go cmd.Wait()
-		return nil
+	return func() tea.Msg { return openURL(url) }
+}
+
+// openURL opens a web page in the browser; it returns a message only if
+// that failed.
+func openURL(url string) tea.Msg {
+	// Only hand real web links to the opener: URLs from sources are untrusted.
+	if !strings.HasPrefix(url, "https://") && !strings.HasPrefix(url, "http://") {
+		return flashMsg("This item has no link to open.")
 	}
+	cmd := exec.Command("xdg-open", url)
+	if runtime.GOOS == "darwin" {
+		cmd = exec.Command("open", url)
+	}
+	if b := strings.Fields(os.Getenv("BROWSER")); len(b) > 0 { // e.g. wslview on WSL; run without a shell
+		cmd = exec.Command(b[0], append(b[1:], url)...)
+	}
+	if err := cmd.Start(); err != nil {
+		page, _, _ := strings.Cut(url, "?") // a sign-in's query stays out of the log
+		slog.Error("open url", "url", page, "err", err)
+		return flashMsg("open failed: " + err.Error())
+	}
+	go cmd.Wait()
+	return nil
 }
 
 // ---- rendering ----

@@ -262,6 +262,9 @@ func Save(path string, cfg Config) error {
 		known := map[string]bool{}
 		for _, f := range t.Fields {
 			known[f.Key] = true
+			if f.Hidden {
+				continue
+			}
 			comment(&b, f.Help)
 			if f.Kind == sources.Secret {
 				fmt.Fprintf(&b, "# %s: kept in your OS keyring, not here.\n", f.Key)

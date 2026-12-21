@@ -40,6 +40,7 @@ type settingsForm struct {
 	deleting bool // the list asks to confirm deleting the selected source
 	err      string
 	saving   bool
+	sign     *signInRun // a browser sign-in in progress, started from the list
 
 	// Edit screen.
 	isNew  bool
@@ -49,6 +50,29 @@ type settingsForm struct {
 	inputs []textinput.Model
 	focus  int
 }
+
+// signInRun is one browser sign-in to a source.
+type signInRun struct {
+	source string
+	url    string // the page to open; "" until docket is ready for the answer
+	cancel context.CancelFunc
+}
+
+type (
+	// signInReadyMsg: run waits for the browser, which may go to url now.
+	signInReadyMsg struct {
+		run  *signInRun
+		url  string
+		wait func() (string, error)
+		err  error
+	}
+	// signInDoneMsg is the end of run, with the token to save.
+	signInDoneMsg struct {
+		run   *signInRun
+		token string
+		err   error
+	}
+)
 
 type settingsSavedMsg struct {
 	cfg     config.Config
@@ -74,7 +98,11 @@ func (f *settingsForm) edit(src config.Source, isNew bool) tea.Cmd {
 	if isNew {
 		f.fields = append([]sources.Field{nameField}, f.fields...)
 	}
-	f.fields = append(f.fields, t.Fields...)
+	for _, fd := range t.Fields {
+		if !fd.Hidden {
+			f.fields = append(f.fields, fd)
+		}
+	}
 	set := t.WithDefaults(src.Values)
 	f.inputs = make([]textinput.Model, len(f.fields))
 	for i, fd := range f.fields {
@@ -123,6 +151,18 @@ func (m Model) settingsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if f.saving {
 		return m, nil
 	}
+	if f.sign != nil {
+		switch msg.String() {
+		case "esc":
+			f.sign.cancel()
+			f.sign = nil
+		case "c":
+			if f.sign.url != "" {
+				return m, tea.SetClipboard(f.sign.url)
+			}
+		}
+		return m, nil
+	}
 	f.err = ""
 	k := msg.String()
 	switch f.screen {
@@ -144,6 +184,8 @@ func (m Model) settingsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			f.screen, f.sel = scrTypes, 0
 		case k == "enter":
 			return m, f.edit(m.cfg.Sources[f.sel], false)
+		case k == "o" && f.sel < n-1:
+			return m, m.signIn(m.cfg.Sources[f.sel].Name)
 		case (k == "x" || k == "delete") && f.sel < n-1:
 			f.deleting = true
 		}
@@ -182,6 +224,69 @@ func (m Model) settingsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	f.inputs[f.focus], cmd = f.inputs[f.focus].Update(msg)
 	return m, cmd
+}
+
+// canSignIn is the source called name, if one signs in to it with the browser.
+func (m Model) canSignIn(name string) (sources.SignIner, bool) {
+	in, ok := m.inst(name)
+	if !ok {
+		return nil, false
+	}
+	return sources.SignInerOf(in.Src)
+}
+
+// signIn starts a browser sign-in to the source called name.
+func (m Model) signIn(name string) tea.Cmd {
+	src, ok := m.canSignIn(name)
+	if !ok {
+		m.settings.err = "This source needs no browser sign-in. For Gmail, fill in a Google client ID first."
+		return nil
+	}
+	ctx, cancel := context.WithCancel(m.opts.Ctx)
+	run := &signInRun{source: name, cancel: cancel}
+	m.settings.sign = run
+	return m.job(func(context.Context) tea.Msg {
+		url, wait, err := src.SignIn(ctx)
+		return signInReadyMsg{run, url, wait, err}
+	})
+}
+
+// signInReady opens the browser and waits for its answer.
+func (m Model) signInReady(msg signInReadyMsg) tea.Cmd {
+	f := m.settings
+	if f == nil || f.sign != msg.run { // cancelled
+		return nil
+	}
+	if msg.err != nil {
+		return m.signInDone(signInDoneMsg{run: msg.run, err: msg.err})
+	}
+	f.sign.url = msg.url
+	return tea.Batch(func() tea.Msg { return openURL(msg.url) }, m.job(func(context.Context) tea.Msg {
+		token, err := msg.wait()
+		return signInDoneMsg{msg.run, token, err}
+	}))
+}
+
+// signInDone saves the token of a sign-in and rebuilds the sources with it.
+func (m Model) signInDone(msg signInDoneMsg) tea.Cmd {
+	msg.run.cancel()
+	f := m.settings
+	if f == nil || f.sign != msg.run { // cancelled
+		return nil
+	}
+	f.sign = nil
+	if msg.err != nil {
+		f.err = msg.err.Error()
+		return nil
+	}
+	f.saving = true
+	cfg, build := m.cfg, m.opts.Sources
+	return m.job(func(context.Context) tea.Msg {
+		if err := config.SetSecret(msg.run.source, sources.RefreshToken, msg.token); err != nil {
+			return settingsSavedMsg{err: fmt.Errorf("save the sign-in to the keyring: %w", err)}
+		}
+		return applied(cfg, msg.run.source, build)
+	})
 }
 
 // freeName is base, or base-2, base-3… if a source already has that name.
@@ -302,8 +407,15 @@ func (m Model) settingsView(h int) string {
 	f := m.settings
 	const textW = 80
 	var lines []string
-	switch f.screen {
-	case scrList:
+	switch {
+	case f.sign != nil:
+		lines = []string{m.st.title.Render("Sign in to " + m.label(f.sign.source)), "", m.st.soft.Render("Waiting for your browser…")}
+		if f.sign.url != "" {
+			lines = append(lines, "",
+				m.st.muted.Render("No page? Open ")+m.st.soft.Underline(true).Hyperlink(f.sign.url).Render("this link")+m.st.muted.Render(" or press c to copy it."),
+				m.st.muted.Render("If the page shows an error, press esc."))
+		}
+	case f.screen == scrList:
 		lines = []string{m.st.title.Render("Sources"), m.st.muted.Render("Saved in " + tildePath(m.opts.ConfigPath) + "."), ""}
 		for i, s := range m.cfg.Sources {
 			t, _ := sources.TypeNamed(s.Type)
@@ -320,7 +432,7 @@ func (m Model) settingsView(h int) string {
 			t, _ := sources.TypeNamed(s.Type)
 			lines = append(lines, "", m.st.err.Render("Delete "+cmp.Or(s.Label, t.Label)+" ("+s.Name+") and its saved token? ")+m.hint("y", "delete")+"  "+m.hint("any key", "keep"))
 		}
-	case scrTypes:
+	case f.screen == scrTypes:
 		lines = []string{m.st.title.Render("Add a source"), m.st.muted.Render("What kind of source?"), ""}
 		for i, t := range sources.Types {
 			lines = append(lines, m.settingsRow(i == f.sel, fit(t.Label, 10)+m.st.muted.Render(fit(t.Name, 13)+t.About)))
@@ -372,10 +484,18 @@ func (m Model) settingsView(h int) string {
 // settingsHints are the settings screen's keys, for the footer.
 func (m Model) settingsHints() []string {
 	switch f := m.settings; {
+	case f.sign != nil:
+		return []string{m.hint("esc", "cancel"), m.hint("c", "copy the link")}
 	case f.screen == scrList && f.deleting:
 		return nil
 	case f.screen == scrList:
-		return []string{m.hint("esc", "close"), m.hint("enter", "edit"), m.hint("a", "add"), m.hint("x", "delete")}
+		hints := []string{m.hint("esc", "close"), m.hint("enter", "edit"), m.hint("a", "add"), m.hint("x", "delete")}
+		if f.sel < len(m.cfg.Sources) {
+			if _, ok := m.canSignIn(m.cfg.Sources[f.sel].Name); ok {
+				hints = append(hints, m.hint("o", "sign in"))
+			}
+		}
+		return hints
 	case f.screen == scrTypes:
 		return []string{m.hint("esc", "back"), m.hint("enter", "choose")}
 	}

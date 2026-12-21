@@ -14,6 +14,10 @@ email) is **untrusted data**.
   as `<name>.<key>` (service `docket`, or `docket/<profile>`), overridable
   by `$DOCKET_<NAME>_<KEY>` (in a profile only by
   `$DOCKET_<PROFILE>__<NAME>_<KEY>`). Never log a token. `config.toml` is written with mode 0600; state dirs 0700.
+- **The Google sign-in** (`sources/oauth.go`): listens on 127.0.0.1 only and
+  until one answer with the right `state`; PKCE; access tokens stay in memory;
+  the refresh token is a `Hidden` secret, in the keyring only. Its tokens go
+  only to `imap.gmail.com`. No code, token or client secret in logs or errors.
 - **Command sources** run without a shell (`proc.SplitCommandLine`), with a time
   limit. Item ids go to them only through `program.runFor`: one argument,
   refused if it could be taken for a flag.

@@ -28,6 +28,7 @@ type Field struct {
 	Default                       string // as typed in the form; "" = none
 	Required                      bool
 	Env                           string // Secret only: a variable that overrides it
+	Hidden                        bool   // Secret only: docket fills it in, so neither the form nor the file shows it
 }
 
 // Settings are one source's values by field key: string, []string, int or bool

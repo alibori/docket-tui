@@ -219,3 +219,27 @@ func TestClaudeMailMoved(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+// A sign-in's token is docket's own business: not in the file, not even
+// commented, and gone with the source.
+func TestHiddenSecret(t *testing.T) {
+	keyring.MockInit()
+	src := Source{Name: "mail", Type: "imap", Values: sources.Settings{"server": "imap.gmail.com", "username": "a", "client_id": "the-id"}}
+	SetSecret("mail", "client_secret", "s")
+	SetSecret("mail", sources.RefreshToken, "the-refresh")
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := Save(path, Config{Sources: []Source{src}}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(path)
+	if s := string(b); !strings.Contains(s, `client_id = "the-id"`) || !strings.Contains(s, "# client_secret: kept") || strings.Contains(s, sources.RefreshToken) {
+		t.Errorf("config file:\n%s", s)
+	}
+	if in, err := src.Instance(nil); err != nil || in.Src.(sources.IMAP).OAuth == nil || in.Src.(sources.IMAP).OAuth.RefreshToken != "the-refresh" {
+		t.Errorf("built %+v, %v", in.Src, err)
+	}
+	DeleteSecrets(src)
+	if v, _ := Secret("mail", sources.Field{Key: sources.RefreshToken}); v != "" {
+		t.Errorf("left in the keyring: %q", v)
+	}
+}

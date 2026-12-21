@@ -28,7 +28,7 @@ config.toml + OS keyring ──► config.Instances ──► []sources.Instance
 | `internal/claudemail` | the locked-down `claude` run, its settings and tool checks. Only the add-on imports it |
 | `internal/proc`     | command lines and process groups, shared by both programs             |
 | `internal/model`    | `Item`, kinds, stages, `Clean`/`CleanItem`, date helpers             |
-| `internal/sources`  | `Source`, `Detailer`, `Drafter`, `MailActor`; the type registry; Jira, GitHub, IMAP, command, demo |
+| `internal/sources`  | `Source`, `Detailer`, `Drafter`, `MailActor`, `SignIner`; the type registry; Jira, GitHub, IMAP, command, demo |
 | `internal/refresh`  | `Run`: fetch one source and store its snapshot                       |
 | `internal/store`    | SQLite cache: items, `dismissed`, `sync`, `prefs`                     |
 | `internal/config`   | `config.toml` load/save, secrets in keyring, themes, XDG dirs, profiles |
@@ -64,8 +64,8 @@ config.toml + OS keyring ──► config.Instances ──► []sources.Instance
   `I` (mark one read), each only on its key. Command sources do so only
   through `draft_command` and `mark_read_command`, empty by default.
 - **Ask for capabilities with `sources.DetailerOf`/`DrafterOf`/
-  `MailActorOf`**, not a type assertion: a command source has the methods
-  but maybe not the programs.
+  `MailActorOf`/`SignInerOf`**, not a type assertion: a command source has the
+  methods but maybe not the programs.
 - **Config problems don't stop docket**: a bad source is left out and named
   in the footer. Only invalid TOML stops startup.
 - **Single SQLite connection** (`SetMaxOpenConns(1)`), WAL, busy timeout.

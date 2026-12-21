@@ -5,6 +5,11 @@ before 1.0, a minor version may change behaviour.
 
 ## Unreleased
 
+### Added
+- **Gmail with a browser sign-in** (experimental), for accounts without app passwords: fill
+  in a Google client ID and secret of your own in the `imap` source, then
+  press `o` in the list of sources. See the README.
+
 ### Fixed
 - A source deleted while it was syncing no longer comes back.
 - A source edited while it was syncing is checked again right away with its

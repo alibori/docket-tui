@@ -166,6 +166,7 @@ type = "imap"
 server = "imap.example.com"        # port 993; add :143 for STARTTLS
 username = "you@example.com"
 token_command = ""                 # OAuth instead of a password, see below
+client_id = ""                     # Gmail with a browser sign-in, see below
 mailbox = "INBOX"
 days = 7                           # unread mail of the last days; 0 = any age
 interval_minutes = 5
@@ -208,8 +209,33 @@ only offers them with 2-step verification on). The password is kept in the
 OS keyring. Connections are always encrypted: TLS from the start, or
 STARTTLS on port 143.
 
+**Gmail without app passwords** (many work accounts): sign in with the
+browser, through an OAuth client that you or your company registers with
+Google. docket has none of its own. This is **experimental**: it has only been
+tested against a fake Google so far. If your account offers app passwords, use
+one instead.
+
+1. In [Google Cloud](https://console.cloud.google.com/), in a project of your
+   company's organization, set up the OAuth consent screen with user type
+   **Internal**, and create an OAuth client ID of type **Desktop app**. An
+   Internal app needs no review by Google. An administrator may still have to
+   allow it, and IMAP must be on for your account.
+2. In docket, press `s` and add Mail with the server `imap.gmail.com`, your
+   address, the client ID and the client secret. Leave the password empty.
+3. Back in the list of sources, select it and press `o`. Approve in the
+   browser, and docket checks your mail.
+
+Google calls the permission full access to your mail, as it has no smaller one
+for IMAP; docket only reads, and marks a mail read on `I`. The client secret
+and the sign-in are kept in the OS keyring. To take the permission back,
+remove the app in your Google account's security settings: deleting the
+source only deletes docket's copy. If Google shows an error page (your
+company blocks the app, say), docket doesn't hear of it: press `esc`. The
+browser must run on the same computer as docket; over SSH, use a token
+command instead.
+
 **Outlook.com and Microsoft 365** only accept OAuth, which docket can't do
-by itself. Leave the password empty and set `token_command` to a program that
+for them by itself. Leave the password empty and set `token_command` to a program that
 prints a current access token; docket runs it, without a shell, at every
 connection. Helpers made for mutt and similar mail clients do this, like
 [`oama`](https://github.com/pdobsan/oama) or mutt's `mutt_oauth2.py`; set one
@@ -391,7 +417,7 @@ safe.
 | `r` / `R`      | refresh / also on-demand sources (like mail read by an AI) |
 | `/`            | search titles, statuses, sources and mail (enter keeps it, esc clears it) |
 | `f`            | this tab's filters (see below)                   |
-| `s`            | sources: add (`a`), edit (`enter`), delete (`x`)  |
+| `s`            | sources: add (`a`), edit (`enter`), delete (`x`), sign in to Gmail (`o`) |
 | `?`            | help                                             |
 | `q`            | quit (asks again while a reply is drafted or mail marked read) |
 
@@ -529,10 +555,14 @@ source still returns it) to bring back any one, and
   protocol. One short connection per action, nothing kept open. An item's id
   is the mailbox's UIDVALIDITY with the mail's UID: if the server renumbers
   its mails, an old id is refused rather than marking another one read.
-- **OAuth for IMAP through a program** (`token_command`), not built in: a
-  public app has to be registered with each provider, and Google asks for a
-  verification that can include a yearly security assessment. Existing
-  helpers already handle signing in and renewing tokens.
+- **No OAuth app of docket's own**: a public app has to be registered with
+  each provider, and Google asks for a verification that can include a yearly
+  security assessment. For Gmail the user brings a client ID, because work
+  accounts often have no app passwords and an Internal app needs no
+  verification; the client ID is refused for other servers. Other providers go
+  through a program (`token_command`): existing helpers already handle signing
+  in and renewing tokens. Microsoft would also need a tenant setting and
+  saving a new refresh token at each renewal.
 - **A registry of source types** (`internal/sources/registry.go`): each type
   lists its settings (text, secret, list, number or yes/no, with defaults and help)
   and builds its source from them. The config file, its comments, the
