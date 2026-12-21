@@ -16,12 +16,19 @@ import (
 )
 
 // notify shows one desktop notification for what a sync of source brought,
-// unless they are off or the user is looking at docket anyway.
+// unless they are off or the user is looking at docket anyway. Mail that
+// doesn't need the user is left out if they didn't ask for it.
 func (m Model) notify(source string, items []model.Item) tea.Cmd {
-	if len(items) == 0 || m.focused {
+	var tell []model.Item
+	for _, it := range items {
+		if it.NeedsMe() || m.cfg.NotifyNewMail {
+			tell = append(tell, it)
+		}
+	}
+	if len(tell) == 0 || m.focused {
 		return nil
 	}
-	title, body := notifyText(m.label(source), items)
+	title, body := notifyText(m.label(source), tell)
 	return m.popup(m.cfg.Notifications, tea.Notification{Title: title, Body: body, OnlyWhenUnfocused: true})
 }
 

@@ -18,8 +18,8 @@ before 1.0, a minor version may change behaviour.
 ### Added
 - **Snooze**: `z` hides an item until tomorrow, `Z` until next Monday. `U`
   lists them with the dismissed ones.
-- **Desktop notifications** for new mail and what newly needs you: press `s`, then
-  `→`, to turn them on and test them. Off by default.
+- **Desktop notifications** for what newly needs you and, if you want, all new
+  mail: press `s`, then `→`, to turn them on and test them. Off by default.
 - **`docket --update`** replaces docket with the latest release.
 - **Gmail with a browser sign-in** (experimental), for accounts without app passwords: fill
   in a Google client ID and secret of your own in the `imap` source, then

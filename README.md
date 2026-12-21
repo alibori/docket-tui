@@ -145,7 +145,7 @@ built-in one.
 
 ### Notifications
 
-docket can tell you about new mail, and about items that newly need you
+docket can tell you about items that newly need you
 (review requests, messages to answer, your changes whose checks fail or that
 got changes requested, High issues), with a desktop notification. Press `s`,
 then `→` for the Notifications tab, and choose one with `enter`; `t` sends a
@@ -157,6 +157,10 @@ above the sources:
 | `"off"`      | nothing (the default)                                           |
 | `"terminal"` | your terminal (kitty, Ghostty, WezTerm, foot, iTerm2, …), also over SSH; nothing happens in others, and a multiplexer may hold them back |
 | `"system"`   | `notify-send` on Linux (package `libnotify`), `osascript` on macOS |
+
+Other new mail stays quiet unless you turn on "New mail too" there
+(`notify_new_mail = true`). docket can't tell which mail of an `imap` source
+needs you, so without it such a source never notifies.
 
 They come only while docket is open, when a source refreshes (see
 `interval_minutes`) and docket isn't in front; a terminal that doesn't report
@@ -527,9 +531,10 @@ between two refreshes, or while docket is closed, it stays hidden.
   `refresh.Run`, so they need no table of their own and what arrived while
   docket was closed is still told at the next start. One per source and sync,
   however many items. They are off by default, since they put titles on the
-  desktop, and there is no background service to send them from. `system` is
-  there besides `terminal` because multiplexers may not pass a terminal's
-  notifications on.
+  desktop; new mail that isn't known to need you is a second switch, also off,
+  as a popup for each newsletter would cost the focus docket is for. There is
+  no background service to send them from. `system` is there besides
+  `terminal` because multiplexers may not pass a terminal's notifications on.
 - **Dismissals** are a separate `dismissed` table that `Items()` filters out,
   so they survive the replace-on-sync above and apply to any source. A snooze
   is a dismissal with an end, so it needs no timer: `Items()` stops filtering

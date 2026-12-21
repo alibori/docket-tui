@@ -83,10 +83,11 @@ type settingsSavedMsg struct {
 	err     error
 }
 
-// notifySavedMsg: how is the notifications setting now, unless err.
+// notifySavedMsg: how and mail are the notification settings now, unless err.
 type notifySavedMsg struct {
-	how string
-	err error
+	how  string
+	mail bool // new mail too
+	err  error
 }
 
 // notifyWays are the choices of the Notifications tab.
@@ -218,7 +219,12 @@ func (m Model) settingsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case scrNotify:
-		n := len(notifyWays)
+		n := len(notifyWays) + 1 // the ways, then "New mail too"
+		onMail := f.sel == n-1
+		way := notifyWays[m.notifyWay()].how // what enter saves and t tests
+		if !onMail {
+			way = notifyWays[f.sel].how
+		}
 		switch k {
 		case "esc":
 			m.mode, m.settings = modeMain, nil
@@ -229,15 +235,18 @@ func (m Model) settingsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		case "up", "k", "shift+tab":
 			f.sel = (f.sel + n - 1) % n
 		case "enter":
-			return m, m.saveNotifications(notifyWays[f.sel].how)
+			mail := m.cfg.NotifyNewMail
+			if onMail {
+				mail = !mail
+			}
+			return m, m.saveNotifications(way, mail)
 		case "t":
-			how := notifyWays[f.sel].how
-			if how == config.NotifyOff {
+			if way == config.NotifyOff {
 				f.err = "Off has nothing to test: select another one first."
 				return m, nil
 			}
 			m.flash, m.flashErr = "Test sent. If you see none, try another option.", false
-			return m, m.testNotification(how)
+			return m, m.testNotification(way)
 		}
 		return m, nil
 	case scrTypes:
@@ -429,14 +438,15 @@ func applied(cfg config.Config, changed string, build func(config.Config) ([]sou
 	return settingsSavedMsg{cfg: cfg, srcs: srcs, changed: changed}
 }
 
-// saveNotifications rewrites config.toml with how as the notifications
-// setting. The sources stay as they are, so nothing syncs again.
-func (m Model) saveNotifications(how string) tea.Cmd {
+// saveNotifications rewrites config.toml with the notification settings: how
+// to show them, and whether new mail counts. The sources stay as they are, so
+// nothing syncs again.
+func (m Model) saveNotifications(how string, mail bool) tea.Cmd {
 	cfg, path := m.cfg, m.opts.ConfigPath
-	cfg.Notifications = how
+	cfg.Notifications, cfg.NotifyNewMail = how, mail
 	m.settings.saving = true
 	return m.job(func(context.Context) tea.Msg {
-		return notifySavedMsg{how: how, err: config.Save(path, cfg)}
+		return notifySavedMsg{how: how, mail: mail, err: config.Save(path, cfg)}
 	})
 }
 
@@ -494,7 +504,7 @@ func (m Model) settingsView(h int) string {
 			lines = append(lines, "", m.st.err.Render("Delete "+cmp.Or(s.Label, t.Label)+" ("+s.Name+") and its saved token? ")+m.hint("y", "delete")+"  "+m.hint("any key", "keep"))
 		}
 	case f.screen == scrNotify:
-		lines = []string{m.settingsTabs(), m.st.muted.Render("For new mail and what newly needs you, while docket isn't in front."), ""}
+		lines = []string{m.settingsTabs(), m.st.muted.Render("For what newly needs you, while docket isn't in front."), ""}
 		for i, w := range notifyWays {
 			mark := "  "
 			if i == m.notifyWay() {
@@ -502,6 +512,11 @@ func (m Model) settingsView(h int) string {
 			}
 			lines = append(lines, m.settingsRow(i == f.sel, mark+fit(w.label, 11)+m.st.muted.Render(w.about)))
 		}
+		box := "[ ] "
+		if m.cfg.NotifyNewMail {
+			box = "[x] "
+		}
+		lines = append(lines, "", m.settingsRow(f.sel == len(notifyWays), box+"New mail too  "+m.st.muted.Render("not only what needs a reply")))
 	case f.screen == scrTypes:
 		lines = []string{m.st.title.Render("Add a source"), m.st.muted.Render("What kind of source?"), ""}
 		for i, t := range sources.Types {
@@ -567,7 +582,7 @@ func (m Model) settingsHints() []string {
 		}
 		return hints
 	case f.screen == scrNotify:
-		return []string{m.hint("esc", "close"), m.hint("enter", "choose"), m.hint("t", "test"), m.hint("←", "sources")}
+		return []string{m.hint("esc", "close"), m.hint("enter", "choose, or turn on/off"), m.hint("t", "test"), m.hint("←", "sources")}
 	case f.screen == scrTypes:
 		return []string{m.hint("esc", "back"), m.hint("enter", "choose")}
 	}

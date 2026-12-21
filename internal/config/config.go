@@ -35,6 +35,7 @@ type Source struct {
 type Config struct {
 	Theme         string   // a file in Dir()/themes, without .toml; "" = the built-in one
 	Notifications string   // one of the Notify… ways; "" or anything else = off
+	NotifyNewMail bool     // also for mail that isn't known to need the user
 	Sources       []Source // in file order
 }
 
@@ -220,13 +221,14 @@ func Load(path string) (cfg Config, created bool, err error) {
 	var raw struct {
 		Theme         string
 		Notifications string
+		NotifyNewMail bool                      `toml:"notify_new_mail"`
 		Sources       map[string]map[string]any `toml:"sources"`
 	}
 	md, err := toml.DecodeFile(path, &raw)
 	if err != nil {
 		return cfg, false, fmt.Errorf("%s: %w", path, err)
 	}
-	cfg.Theme, cfg.Notifications = raw.Theme, raw.Notifications
+	cfg.Theme, cfg.Notifications, cfg.NotifyNewMail = raw.Theme, raw.Notifications, raw.NotifyNewMail
 	for _, k := range md.Keys() { // file order, which md.Keys keeps
 		if len(k) != 2 || k[0] != "sources" || slices.ContainsFunc(cfg.Sources, func(s Source) bool { return s.Name == k[1] }) {
 			continue
@@ -275,10 +277,11 @@ func Save(path string, cfg Config) error {
 	b.WriteString(`#
 # notifications: "off", "terminal" (your terminal shows them, also over SSH)
 # or "system" (notify-send on Linux, osascript on macOS). They tell you about
-# new mail and what newly needs you, with its title, while docket is open but
-# not in front.
+# what newly needs you, with its title, while docket is open but not in front.
+# notify_new_mail: true for all new mail too, not only what needs a reply.
 `)
 	fmt.Fprintf(&b, "notifications = %s\n", quote(cmp.Or(cfg.Notifications, NotifyOff)))
+	fmt.Fprintf(&b, "notify_new_mail = %t\n", cfg.NotifyNewMail)
 	for _, s := range cfg.Sources {
 		t, _ := sources.TypeNamed(s.Type)
 		fmt.Fprintf(&b, "\n[sources.%s]\ntype = %s\n", tableKey(s.Name), quote(s.Type))

@@ -559,7 +559,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
-		m.cfg.Notifications = msg.how
+		m.cfg.Notifications, m.cfg.NotifyNewMail = msg.how, msg.mail
 		m.flash, m.flashErr = "Settings saved.", false
 		return m, nil
 	case tea.NotificationSupportMsg: // asked for by a test

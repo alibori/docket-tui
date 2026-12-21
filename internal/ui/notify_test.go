@@ -50,7 +50,7 @@ func TestNotifyAfterSync(t *testing.T) {
 		}
 		done := make(chan struct{})
 		m.(Model).running["demo"] = syncRun{done: done}
-		_, cmd := m.Update(syncDoneMsg{source: "demo", done: done, notify: []model.Item{{Title: "Review me"}}})
+		_, cmd := m.Update(syncDoneMsg{source: "demo", done: done, notify: []model.Item{{Kind: model.KindReview, Title: "Review me"}}})
 		return sent(cmd)
 	}
 	const popup = "Body:Review me"
@@ -67,6 +67,23 @@ func TestNotifyAfterSync(t *testing.T) {
 		if got := after(how); strings.Contains(got, popup) {
 			t.Errorf("notified with notifications = %q", how)
 		}
+	}
+}
+
+// New mail notifies only if the user asked for that, unless it needs a reply.
+func TestNotifyNewMail(t *testing.T) {
+	items := []model.Item{{Kind: model.KindMessage, Title: "Newsletter"}, {Kind: model.KindMessage, Status: model.AskReply, Title: "Reply to Marta"}}
+	for on, want := range map[bool]string{false: "Body:Reply to Marta", true: "Body:Newsletter · Reply to Marta"} {
+		m := Model{cfg: config.Config{Notifications: config.NotifyTerminal, NotifyNewMail: on}}
+		if got := sent(m.notify("mail", items)); !strings.Contains(got, want) {
+			t.Errorf("new mail %v: %q, want %q", on, got, want)
+		}
+		if got := sent(m.notify("mail", items[:1])); (got != "") != on {
+			t.Errorf("new mail %v: a newsletter alone sent %q", on, got)
+		}
+	}
+	if items[0].Title != "Newsletter" {
+		t.Error("notify changed the caller's items")
 	}
 }
 
@@ -146,6 +163,28 @@ func TestNotificationSettings(t *testing.T) {
 	if m.(Model).cfg.Notifications != config.NotifyTerminal {
 		t.Error("the choice waits for a restart")
 	}
+
+	// The switch under the choices keeps the choice, and t tests with it.
+	expect("[ ] New mail too")
+	press(tea.KeyPressMsg{Code: tea.KeyDown}) // System
+	press(tea.KeyPressMsg{Code: tea.KeyDown}) // New mail too
+	typ("t")
+	if got := sent(cmd); !strings.Contains(got, "Title:docket") {
+		t.Errorf("test notification from the switch: %q", got)
+	}
+	for _, on := range []bool{true, false} {
+		press(tea.KeyPressMsg{Code: tea.KeyEnter})
+		if cmd == nil {
+			t.Fatal("enter on the switch saved nothing")
+		}
+		m, _ = m.Update(cmd())
+		expect("✓ Terminal", map[bool]string{true: "[x] New mail too", false: "[ ] New mail too"}[on])
+		if got, _, err := config.Load(path); err != nil || got.NotifyNewMail != on || got.Notifications != config.NotifyTerminal {
+			t.Errorf("saved %+v, %v; want new mail %v", got, err, on)
+		}
+	}
+	press(tea.KeyPressMsg{Code: tea.KeyUp})
+	press(tea.KeyPressMsg{Code: tea.KeyUp}) // Terminal
 
 	// A failed save says so and keeps the old value.
 	mm := m.(Model)

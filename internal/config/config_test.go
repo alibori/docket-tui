@@ -263,4 +263,12 @@ func TestNotifications(t *testing.T) {
 	if err := (Config{}).CheckNotifications(); err != nil {
 		t.Errorf("unset: %v", err)
 	}
+	for _, on := range []bool{true, false} {
+		if err := Save(path, Config{NotifyNewMail: on}); err != nil {
+			t.Fatal(err)
+		}
+		if got, _, err := Load(path); err != nil || got.NotifyNewMail != on {
+			t.Errorf("new mail %v loaded as %v (%v)", on, got.NotifyNewMail, err)
+		}
+	}
 }
