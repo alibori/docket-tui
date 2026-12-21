@@ -16,9 +16,8 @@ before 1.0, a minor version may change behaviour.
   their new `interval_minutes` to 0 for only at start and on `r`, as before.
 
 ### Added
-- **Desktop notifications** for new mail and what newly needs you: set
-  `notifications` to `"terminal"` or `"system"` in `config.toml`. Off by
-  default.
+- **Desktop notifications** for new mail and what newly needs you: press `s`, then
+  `→`, to turn them on and test them. Off by default.
 - **`docket --update`** replaces docket with the latest release.
 - **Gmail with a browser sign-in** (experimental), for accounts without app passwords: fill
   in a Google client ID and secret of your own in the `imap` source, then

@@ -18,14 +18,16 @@ import (
 	"github.com/alibori/docket-tui/internal/sources"
 )
 
-// The settings form has three screens: the list of sources, the list of
-// types (to add one), and one source's fields.
+// The settings form has two tabs, the list of sources and the notifications,
+// and under the first one two more screens: the list of types (to add a
+// source), and one source's fields.
 type settingsScreen int
 
 const (
 	scrList settingsScreen = iota
 	scrTypes
 	scrEdit
+	scrNotify
 )
 
 // The edit screen's first rows, before the type's own fields.
@@ -79,6 +81,29 @@ type settingsSavedMsg struct {
 	srcs    []sources.Instance // built from cfg
 	changed string             // the source that was added, edited or deleted
 	err     error
+}
+
+// notifySavedMsg: how is the notifications setting now, unless err.
+type notifySavedMsg struct {
+	how string
+	err error
+}
+
+// notifyWays are the choices of the Notifications tab.
+var notifyWays = []struct{ how, label, about string }{
+	{config.NotifyOff, "Off", "no notifications"},
+	{config.NotifyTerminal, "Terminal", "your terminal shows them, also over SSH"},
+	{config.NotifySystem, "System", "this computer's desktop shows them"},
+}
+
+// notifyWay is the index in notifyWays of the current setting.
+func (m Model) notifyWay() int {
+	for i, w := range notifyWays {
+		if w.how == m.cfg.Notifications {
+			return i
+		}
+	}
+	return 0 // unset or unknown: off
 }
 
 // savedSecretsMsg says which secret fields of source have a saved value
@@ -176,6 +201,8 @@ func (m Model) settingsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 		case k == "esc":
 			m.mode, m.settings = modeMain, nil
+		case k == "right" || k == "2":
+			f.screen, f.sel = scrNotify, m.notifyWay()
 		case k == "down" || k == "j" || k == "tab":
 			f.sel = (f.sel + 1) % n
 		case k == "up" || k == "k" || k == "shift+tab":
@@ -188,6 +215,29 @@ func (m Model) settingsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, m.signIn(m.cfg.Sources[f.sel].Name)
 		case (k == "x" || k == "delete") && f.sel < n-1:
 			f.deleting = true
+		}
+		return m, nil
+	case scrNotify:
+		n := len(notifyWays)
+		switch k {
+		case "esc":
+			m.mode, m.settings = modeMain, nil
+		case "left", "1":
+			f.screen, f.sel = scrList, 0
+		case "down", "j", "tab":
+			f.sel = (f.sel + 1) % n
+		case "up", "k", "shift+tab":
+			f.sel = (f.sel + n - 1) % n
+		case "enter":
+			return m, m.saveNotifications(notifyWays[f.sel].how)
+		case "t":
+			how := notifyWays[f.sel].how
+			if how == config.NotifyOff {
+				f.err = "Off has nothing to test: select another one first."
+				return m, nil
+			}
+			m.flash, m.flashErr = "Test sent. If you see none, try another option.", false
+			return m, m.testNotification(how)
 		}
 		return m, nil
 	case scrTypes:
@@ -379,6 +429,17 @@ func applied(cfg config.Config, changed string, build func(config.Config) ([]sou
 	return settingsSavedMsg{cfg: cfg, srcs: srcs, changed: changed}
 }
 
+// saveNotifications rewrites config.toml with how as the notifications
+// setting. The sources stay as they are, so nothing syncs again.
+func (m Model) saveNotifications(how string) tea.Cmd {
+	cfg, path := m.cfg, m.opts.ConfigPath
+	cfg.Notifications = how
+	m.settings.saving = true
+	return m.job(func(context.Context) tea.Msg {
+		return notifySavedMsg{how: how, err: config.Save(path, cfg)}
+	})
+}
+
 // deleteSource removes src from the config, its secrets from the keyring
 // and its items, sync state and dismissals from the cache.
 func (m Model) deleteSource(src config.Source) tea.Cmd {
@@ -416,7 +477,7 @@ func (m Model) settingsView(h int) string {
 				m.st.muted.Render("If the page shows an error, press esc."))
 		}
 	case f.screen == scrList:
-		lines = []string{m.st.title.Render("Sources"), m.st.muted.Render("Saved in " + tildePath(m.opts.ConfigPath) + "."), ""}
+		lines = []string{m.settingsTabs(), m.st.muted.Render("Saved in " + tildePath(m.opts.ConfigPath) + "."), ""}
 		for i, s := range m.cfg.Sources {
 			t, _ := sources.TypeNamed(s.Type)
 			name := s.Name // only when it says more than the type
@@ -431,6 +492,15 @@ func (m Model) settingsView(h int) string {
 			s := m.cfg.Sources[f.sel]
 			t, _ := sources.TypeNamed(s.Type)
 			lines = append(lines, "", m.st.err.Render("Delete "+cmp.Or(s.Label, t.Label)+" ("+s.Name+") and its saved token? ")+m.hint("y", "delete")+"  "+m.hint("any key", "keep"))
+		}
+	case f.screen == scrNotify:
+		lines = []string{m.settingsTabs(), m.st.muted.Render("For new mail and what newly needs you, while docket isn't in front."), ""}
+		for i, w := range notifyWays {
+			mark := "  "
+			if i == m.notifyWay() {
+				mark = "✓ "
+			}
+			lines = append(lines, m.settingsRow(i == f.sel, mark+fit(w.label, 11)+m.st.muted.Render(w.about)))
 		}
 	case f.screen == scrTypes:
 		lines = []string{m.st.title.Render("Add a source"), m.st.muted.Render("What kind of source?"), ""}
@@ -489,17 +559,36 @@ func (m Model) settingsHints() []string {
 	case f.screen == scrList && f.deleting:
 		return nil
 	case f.screen == scrList:
-		hints := []string{m.hint("esc", "close"), m.hint("enter", "edit"), m.hint("a", "add"), m.hint("x", "delete")}
+		hints := []string{m.hint("esc", "close"), m.hint("enter", "edit"), m.hint("a", "add"), m.hint("x", "delete"), m.hint("→", "notifications")}
 		if f.sel < len(m.cfg.Sources) {
 			if _, ok := m.canSignIn(m.cfg.Sources[f.sel].Name); ok {
 				hints = append(hints, m.hint("o", "sign in"))
 			}
 		}
 		return hints
+	case f.screen == scrNotify:
+		return []string{m.hint("esc", "close"), m.hint("enter", "choose"), m.hint("t", "test"), m.hint("←", "sources")}
 	case f.screen == scrTypes:
 		return []string{m.hint("esc", "back"), m.hint("enter", "choose")}
 	}
 	return []string{m.hint("esc", "back"), m.hint("tab", "next field"), m.hint("ctrl+u", "clear field"), m.hint("ctrl+s", "save")}
+}
+
+// settingsTabs is the form's tab row, drawn like the main one.
+func (m Model) settingsTabs() string {
+	on := 0
+	if m.settings.screen == scrNotify {
+		on = 1
+	}
+	var tabs []string
+	for i, t := range []string{"Sources", "Notifications"} {
+		if i == on {
+			tabs = append(tabs, m.st.active.Render("▌")+m.st.selected.Render(t))
+		} else {
+			tabs = append(tabs, m.st.key.Render(fmt.Sprint(i+1))+" "+m.st.soft.Render(t))
+		}
+	}
+	return strings.Join(tabs, "   ")
 }
 
 // settingsRow marks the selected row of a settings list.

@@ -22,14 +22,29 @@ func (m Model) notify(source string, items []model.Item) tea.Cmd {
 		return nil
 	}
 	title, body := notifyText(m.label(source), items)
-	switch m.cfg.Notifications {
+	return m.popup(m.cfg.Notifications, tea.Notification{Title: title, Body: body, OnlyWhenUnfocused: true})
+}
+
+// testNotification shows one through how, even while docket is in front, and
+// asks a terminal whether it can.
+func (m Model) testNotification(how string) tea.Cmd {
+	cmd := m.popup(how, tea.Notification{Title: "docket", Body: "Notifications work."})
+	if how == config.NotifyTerminal {
+		return tea.Batch(cmd, tea.RequestNotificationSupport)
+	}
+	return cmd
+}
+
+// popup shows n through how, one of the config.Notify… ways.
+func (m Model) popup(how string, n tea.Notification) tea.Cmd {
+	switch how {
 	case config.NotifyTerminal:
-		return tea.SendNotification(tea.Notification{Title: title, Body: body, OnlyWhenUnfocused: true})
+		return tea.SendNotification(n)
 	case config.NotifySystem:
 		return m.job(func(ctx context.Context) tea.Msg {
 			ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 			defer cancel()
-			args := notifyArgs(runtime.GOOS, title, body)
+			args := notifyArgs(runtime.GOOS, n.Title, n.Body)
 			if err := exec.CommandContext(ctx, args[0], args[1:]...).Run(); err != nil && m.opts.Ctx.Err() == nil {
 				slog.Warn("notification", "err", err)
 				return flashMsg("Couldn't show a notification: " + err.Error())

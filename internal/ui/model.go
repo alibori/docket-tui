@@ -540,6 +540,25 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		changed := m.sourceChanged(msg.changed)
 		// load: a deleted source's items are gone from the cache.
 		return m, tea.Batch(m.load, changed, m.refresh(false), m.ticks())
+	case notifySavedMsg:
+		if m.settings != nil {
+			m.settings.saving = false
+		}
+		if msg.err != nil {
+			slog.Warn("save notifications", "err", msg.err)
+			if m.settings != nil {
+				m.settings.err = msg.err.Error()
+			}
+			return m, nil
+		}
+		m.cfg.Notifications = msg.how
+		m.flash, m.flashErr = "Settings saved.", false
+		return m, nil
+	case tea.NotificationSupportMsg: // asked for by a test
+		if !msg.Supported {
+			m.flash, m.flashErr = "This terminal can't show notifications. Try System.", true
+		}
+		return m, nil
 	case signInReadyMsg:
 		return m, m.signInReady(msg)
 	case signInDoneMsg:

@@ -147,12 +147,10 @@ built-in one.
 
 docket can tell you about new mail, and about items that newly need you
 (review requests, messages to answer, your changes whose checks fail or that
-got changes requested, High issues), with a desktop notification. Set it at the
-top of `config.toml`, above the sources, and restart docket:
-
-```toml
-notifications = "system"
-```
+got changes requested, High issues), with a desktop notification. Press `s`,
+then `→` for the Notifications tab, and choose one with `enter`; `t` sends a
+test with the selected one. In `config.toml` it is `notifications`, at the top,
+above the sources:
 
 | Value        | Shows them with                                                 |
 | ------------ | --------------------------------------------------------------- |
@@ -455,7 +453,7 @@ for `examples/` that you have tried on a real mailbox is very welcome.
 | `r` / `R`      | refresh / also on-demand sources (like mail read by an AI) |
 | `/`            | search titles, statuses, sources and mail (enter keeps it, esc clears it) |
 | `f`            | this tab's filters (see below)                   |
-| `s`            | sources: add (`a`), edit (`enter`), delete (`x`), sign in to Gmail (`o`) |
+| `s`            | settings. Sources: add (`a`), edit (`enter`), delete (`x`), sign in to Gmail (`o`); `→` for notifications: choose (`enter`), test (`t`) |
 | `?`            | help                                             |
 | `q`            | quit (asks again while a reply is drafted or mail is being changed) |
 
