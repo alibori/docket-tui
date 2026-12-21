@@ -3,9 +3,15 @@
 All notable changes. Versions follow [Semantic Versioning](https://semver.org);
 before 1.0, a minor version may change behaviour.
 
-## Unreleased
+## 0.6.1
+
+### Changed
+- The README is shorter. The manual is now in `docs/`, with screenshots, and
+  the downloads include its text.
 
 ### Fixed
+- In `docket --demo` every item opens its own details. All issues and pull
+  requests showed the same bug, and all mails the same thread.
 - When a reply can't be saved as a draft, the footer starts with the file that
   has your text. Its path was cut off on macOS, where temporary folders are long.
 
