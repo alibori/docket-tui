@@ -3,7 +3,7 @@
 All notable changes. Versions follow [Semantic Versioning](https://semver.org);
 before 1.0, a minor version may change behaviour.
 
-## Unreleased
+## 0.6.0
 
 ### Removed
 - **The `docket-claude-mail` add-on.** Mail sources that run it work only as
@@ -26,6 +26,9 @@ before 1.0, a minor version may change behaviour.
   lists them with the dismissed ones.
 - **Desktop notifications** for what newly needs you and, if you want, all new
   mail: press `s`, then `→`, to turn them on and test them. Off by default.
+- **Mail over IMAP can be handled in docket**: `#` moves a mail to the trash,
+  `D` opens your editor and saves your reply as a draft (never sent), and `L`
+  adds a Gmail label.
 - **`docket --update`** replaces docket with the latest release.
 - **Gmail with a browser sign-in** (experimental), for accounts without app passwords: fill
   in a Google client ID and secret of your own in the `imap` source, then
