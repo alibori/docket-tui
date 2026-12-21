@@ -86,7 +86,7 @@ func (m Model) sectionsView(secs []section, w, h int, rows func(it model.Item, s
 			lines = append(lines, "")
 		}
 		quietBefore = quiet
-		lines = append(lines, " "+head.Render(s.title)+m.st.muted.Render(fmt.Sprintf(" · %d", len(s.items))))
+		lines = append(lines, " "+head.Render(s.title)+m.st.muted.Render(fmt.Sprintf(" · %d", len(s.items))+s.note))
 		if len(s.items) == 0 && !s.quiet && s.more == "" {
 			lines = append(lines, m.st.muted.Render("   "+cmp.Or(s.empty, "None.")))
 		}

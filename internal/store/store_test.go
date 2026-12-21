@@ -74,6 +74,43 @@ func TestDismiss(t *testing.T) {
 	}
 }
 
+// Picks last until taken back, or until their source drops the item or is
+// itself deleted; a snooze doesn't end one.
+func TestPicks(t *testing.T) {
+	s, _ := Open(":memory:")
+	defer s.Close()
+	at := time.Now()
+	want := func(ids ...string) {
+		t.Helper()
+		got, err := s.Picks()
+		if err != nil || len(got) != len(ids) {
+			t.Fatalf("picks = %v, %v; want %v", got, err, ids)
+		}
+		for i, id := range ids {
+			if !got[id].Equal(at.Add(time.Duration(i))) { // the order is kept, however fast they were picked
+				t.Errorf("%s picked at %v, want %v", id, got[id], at.Add(time.Duration(i)))
+			}
+		}
+	}
+	all := []model.Item{{ID: "jira:A-1"}, {ID: "jira:A-2"}}
+	s.Replace("jira", all)
+	s.Replace("gh", []model.Item{{ID: "gh:1"}})
+	for i, id := range []string{"jira:A-1", "jira:A-2", "gh:1"} {
+		if err := s.Pick(id, at.Add(time.Duration(i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.Snooze("jira:A-1", at, at.Add(time.Hour))
+	s.Replace("jira", all)
+	want("jira:A-1", "jira:A-2", "gh:1")
+	s.Keep([]string{"jira"})
+	want("jira:A-1", "jira:A-2")
+	s.Replace("jira", all[:1])
+	want("jira:A-1")
+	s.Unpick("jira:A-1")
+	want()
+}
+
 // A snoozed item is hidden until its time, then back without a sync.
 func TestSnooze(t *testing.T) {
 	s, _ := Open(":memory:")
@@ -148,8 +185,8 @@ func TestUpgrade(t *testing.T) {
 			t.Fatal(err)
 		}
 		var v int
-		if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != 1 {
-			t.Errorf("version = %d, %v; want 1", v, err)
+		if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != len(upgrades) {
+			t.Errorf("version = %d, %v; want %d", v, err, len(upgrades))
 		}
 		s.Replace("jira", []model.Item{{ID: "jira:A-1"}, {ID: "jira:A-2"}})
 		if d, err := s.DismissedItems(); err != nil || len(d) != 1 || !d[0].Until.IsZero() {

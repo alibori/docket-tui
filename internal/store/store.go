@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS prefs ( -- small UI choices kept between runs
 // upgrades take the schema from version i to i+1, on new and old caches alike.
 var upgrades = []string{
 	`ALTER TABLE dismissed ADD COLUMN until INTEGER NOT NULL DEFAULT 0`, // unix seconds; 0 = for good
+	`CREATE TABLE picks (id TEXT PRIMARY KEY, at INTEGER NOT NULL)`,     // what the user chose to work on; at in unix nanoseconds, as it orders them
 }
 
 // Store is the cache: one SQLite connection.
@@ -182,6 +183,9 @@ func (s *Store) Replace(fetcher string, items []model.Item) error {
 	if err := insert(tx, fetcher, items); err != nil {
 		return err
 	}
+	if _, err := tx.Exec(`DELETE FROM picks WHERE id NOT IN (SELECT id FROM items)`); err != nil { // done, or gone
+		return err
+	}
 	return tx.Commit()
 }
 
@@ -257,6 +261,7 @@ func (s *Store) Keep(names []string) error {
 	defer tx.Rollback()
 	for _, q := range []string{
 		`DELETE FROM items WHERE fetcher NOT IN (` + in + `)`,
+		`DELETE FROM picks WHERE substr(id, 1, instr(id, ':') - 1) NOT IN (` + in + `)`,
 		`DELETE FROM sync WHERE fetcher NOT IN (` + in + `)`,
 		`DELETE FROM dismissed WHERE substr(id, 1, instr(id, ':') - 1) NOT IN (` + in + `)`, // ids are "<source>:…"
 	} {
@@ -287,6 +292,38 @@ func (s *Store) Snooze(id string, at, until time.Time) error {
 func (s *Store) hide(id string, at time.Time, until int64) error {
 	_, err := s.db.Exec(`INSERT OR REPLACE INTO dismissed (id, at, until) VALUES (?, ?, ?)`, id, at.Unix(), until)
 	return err
+}
+
+// Pick marks an item as one to work on, until Unpick or until its source no
+// longer returns it.
+func (s *Store) Pick(id string, at time.Time) error {
+	_, err := s.db.Exec(`INSERT OR REPLACE INTO picks (id, at) VALUES (?, ?)`, id, at.UnixNano())
+	return err
+}
+
+// Unpick takes back Pick.
+func (s *Store) Unpick(id string) error {
+	_, err := s.db.Exec(`DELETE FROM picks WHERE id = ?`, id)
+	return err
+}
+
+// Picks are the picked items' ids, with when each was picked.
+func (s *Store) Picks() (map[string]time.Time, error) {
+	rows, err := s.db.Query(`SELECT id, at FROM picks`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	picks := map[string]time.Time{}
+	for rows.Next() {
+		var id string
+		var at int64
+		if err := rows.Scan(&id, &at); err != nil {
+			return nil, err
+		}
+		picks[id] = time.Unix(0, at)
+	}
+	return picks, rows.Err()
 }
 
 // Undismiss shows a dismissed or snoozed item again.

@@ -16,6 +16,8 @@ before 1.0, a minor version may change behaviour.
   their new `interval_minutes` to 0 for only at start and on `r`, as before.
 
 ### Added
+- **Picked for today**: `p` puts an item at the top of today's Day view, in
+  the order you pick, until you press `p` again or it is done.
 - **Snooze**: `z` hides an item until tomorrow, `Z` until next Monday. `U`
   lists them with the dismissed ones.
 - **Desktop notifications** for what newly needs you and, if you want, all new

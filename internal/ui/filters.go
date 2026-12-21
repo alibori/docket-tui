@@ -50,7 +50,7 @@ func inProgress(_ Model, it model.Item) bool { return it.Stage == model.StageDoi
 // tabPresets are the filters each tab offers in the f popup.
 var tabPresets = [tabCount][]preset{
 	tabAgenda: {
-		{"Hide finished", "", true, notFinished},
+		{"Hide finished", "", true, notFinished}, // first: picked() looks it up
 		{"Needs me", "messages to answer, review requests, your changes that need work, High issues", false, needsMe},
 		{"Overdue + today", "only what is late or due today", false, overdueOrToday},
 		{"In progress", "issues in progress and your open changes", false, inProgress},

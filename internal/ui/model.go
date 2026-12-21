@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"os/exec"
 	"runtime"
@@ -96,6 +97,7 @@ type Model struct {
 	goneSel  int                    // selected row in the U popup
 	st       styles
 	items    []model.Item
+	picks    map[string]time.Time // ids of the items picked to work on, and when
 	syncs    map[string]store.SyncState
 	running  map[string]syncRun // sources syncing now
 
@@ -129,6 +131,7 @@ type Model struct {
 type (
 	loadedMsg struct {
 		items []model.Item
+		picks map[string]time.Time
 		syncs map[string]store.SyncState
 		err   error
 	}
@@ -279,11 +282,9 @@ func (m Model) Init() tea.Cmd {
 
 func (m Model) load() tea.Msg {
 	items, err := m.opts.Store.Items()
-	syncs, err2 := m.opts.Store.Syncs()
-	if err == nil {
-		err = err2
-	}
-	return loadedMsg{items, syncs, err}
+	picks, err2 := m.opts.Store.Picks()
+	syncs, err3 := m.opts.Store.Syncs()
+	return loadedMsg{items, picks, syncs, cmp.Or(err, err2, err3)}
 }
 
 // clock ticks every second: dates roll over, and the slow runs (an AI's,
@@ -427,7 +428,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			slog.Error("load cache", "err", msg.err)
 			m.flash, m.flashErr = "cache error: "+msg.err.Error(), true
 		}
-		m.items, m.syncs = msg.items, msg.syncs
+		m.items, m.picks, m.syncs = msg.items, msg.picks, msg.syncs
 		m.setNow(time.Now())
 		m.clampSel()
 		if m.mode == modeDetail { // an item left (x, I): the popup moves on to the next
@@ -721,6 +722,8 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, m.dismiss(time.Time{})
 		case key.Matches(msg, keys.Snooze, keys.SnoozeWeek):
 			return m, m.dismiss(m.snoozeEnd(msg))
+		case key.Matches(msg, keys.Pick):
+			return m, m.togglePick()
 		case key.Matches(msg, keys.Draft):
 			return m, m.startReply()
 		case key.Matches(msg, keys.MarkRead):
@@ -782,6 +785,8 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, m.dismiss(time.Time{})
 	case key.Matches(msg, keys.Snooze, keys.SnoozeWeek):
 		return m, m.dismiss(m.snoozeEnd(msg))
+	case key.Matches(msg, keys.Pick):
+		return m, m.togglePick()
 	case key.Matches(msg, keys.Undo):
 		return m, m.undoDismiss()
 	case key.Matches(msg, keys.Dismissed):
@@ -1305,6 +1310,50 @@ func (m *Model) sendDraft() tea.Cmd {
 	return m.job(func(ctx context.Context) tea.Msg {
 		draft, err := d.Draft(ctx, it.Ref, instr)
 		return draftMsg{it: it, d: draft, err: err}
+	})
+}
+
+// togglePick picks the selected item to work on, or takes that back. Where
+// that moves its row (the Day view), the selection goes on to the next one
+// like after x, but the details stay on the item.
+func (m *Model) togglePick() tea.Cmd {
+	it, ok := m.selected()
+	if !ok {
+		return nil
+	}
+	stay, rows := it.ID, m.selectable()
+	_, picked := m.picks[it.ID]
+	now := time.Now()
+	m.picks = maps.Clone(m.picks) // the older Model keeps its own
+	if picked {
+		delete(m.picks, it.ID)
+		m.flash, m.flashErr = "No longer picked: “"+it.Title+"”.", false
+	} else {
+		if m.picks == nil {
+			m.picks = map[string]time.Time{}
+		}
+		m.picks[it.ID] = now
+		m.flash, m.flashErr = "Picked “"+it.Title+"” for today. Press p on it to take it back.", false
+	}
+	if m.selectedID() != it.ID && m.mode != modeDetail && m.sel+1 < len(rows) {
+		stay = rows[m.sel+1].ID
+	}
+	if i := slices.IndexFunc(m.selectable(), func(o model.Item) bool { return o.ID == stay }); i >= 0 {
+		m.sel = i
+	}
+	m.clampSel()
+	st, load := m.opts.Store, m.load
+	return m.job(func(context.Context) tea.Msg {
+		var err error
+		if picked {
+			err = st.Unpick(it.ID)
+		} else {
+			err = st.Pick(it.ID, now)
+		}
+		if err != nil {
+			return flashMsg("Couldn't save the pick of “" + it.Title + "”: " + err.Error())
+		}
+		return load()
 	})
 }
 

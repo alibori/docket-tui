@@ -249,6 +249,7 @@ func (m Model) helpLines() []string {
 			row("o", "open in the browser"),
 			row("x", "dismiss, or mark mail done (here only)"),
 			row("z Z", "snooze until tomorrow / next Monday"),
+			row("p", "pick for today / take it back"),
 			row("D", "mail: draft a reply (never sends)"),
 			row("I", "mail: mark as read"),
 			row("L", "mail: label the thread (Gmail)"),
@@ -481,6 +482,9 @@ func (m Model) footer() string {
 // terminals; ? lists them all).
 func (m Model) mainHints() []string {
 	hints := []string{m.hint("?", "help")}
+	if m.filter.Value() != "" { // early, so that a mail's many keys don't push it out
+		hints = append(hints, m.hint("esc", "clear search"))
+	}
 	if m.inMonth() {
 		hints = append(hints, m.hint("enter", "open day"), m.hint("← → ↑ ↓", "move"), m.hint("pgup pgdn", "month"))
 	} else {
@@ -490,18 +494,26 @@ func (m Model) mainHints() []string {
 			done = "done"
 		}
 		hints = append(hints, m.hint("enter", "details"), m.hint("o", "browser"), m.hint("x", done), m.hint("z", "snooze"))
+		if ok {
+			hints = append(hints, m.pickHint(it))
+		}
 		if ok && it.Kind == model.KindMessage {
 			hints = append(hints, m.messageHints(it)...)
 		}
-	}
-	if m.filter.Value() != "" {
-		hints = append(hints, m.hint("esc", "clear search"))
 	}
 	hints = append(hints, m.hint("/", "search"), m.hint("f", "filters"))
 	if m.tab == tabAgenda && !m.inMonth() {
 		hints = append(hints, m.hint("← →", strings.ToLower(viewTitles[m.view])))
 	}
 	return append(hints, m.hint("r", "refresh"), m.hint("s", "settings"))
+}
+
+// pickHint is the pick key and what it does to it.
+func (m Model) pickHint(it model.Item) string {
+	if _, ok := m.picks[it.ID]; ok {
+		return m.hint("p", "unpick")
+	}
+	return m.hint("p", "pick")
 }
 
 // messageHints are the keys for what a message's source can do with it.

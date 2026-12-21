@@ -448,6 +448,7 @@ for `examples/` that you have tried on a real mailbox is very welcome.
 | `esc`          | close details / help, clear the search           |
 | `o`            | open the item URL in the browser (`$BROWSER` if set, else `xdg-open` / `open`) |
 | `x` / `u`      | dismiss (messages: mark done) / undo the last dismiss or snooze |
+| `p`            | pick to work on today / take it back             |
 | `z` / `Z`      | snooze: hide until tomorrow / next Monday        |
 | `U`            | dismissed and snoozed items: `enter` brings one back |
 | `D`            | message: draft a reply (saved as a draft, never sent), if its source can; for IMAP mail you write it in your editor |
@@ -467,6 +468,14 @@ The footer always lists the keys of what is on screen, as many as fit;
 on the next item, so you can go through a list without leaving it; a
 mail's thread only loads when you press `enter` there, since reading it
 with an on-demand source takes a slow run, and `esc` while it loads stops that run.
+
+Picking (`p`, on any tab or in the details) puts an item in **Picked**, at
+the top of today's Day view, in the order you pick them: your plan for the
+day, rather than what the trackers find important. Any item can go there,
+also one without a due date or a mail that asks nothing, and the filters
+don't hide it (only a search and "Hide finished" do). It stays, over the
+coming days too, until you press `p` again or its source no longer lists it;
+the heading says how many are from before today. Only docket knows of it.
 
 Dismissing (`x`) only hides the item in docket: its source is not
 touched. It stays hidden across syncs and restarts; `u` brings back the last
@@ -545,9 +554,13 @@ between two refreshes, or while docket is closed, it stays hidden.
   pull request. A successful sync without the item forgets its dismissal, and
   so does one where it needs you and didn't before. Any update of an item
   would be too much: a comment is no reason to bring back what you put away.
-- **Day view of today** shows Overdue, Due today and No due date (and moves
+- **Picks carry over** rather than expire at night: dropping what you didn't
+  get to would lose it, and counting the old ones in the heading says when you
+  pick too much. They are kept in the cache like dismissals, never written to
+  a source.
+- **Day view of today** shows Picked, Overdue, Due today and No due date (and moves
   on to the new day at midnight if docket is left open). Any other
-  day shows only what is due that day, so the other two are not repeated
+  day shows only what is due that day, so the others are not repeated
   on every day. No due date lists only what needs you (see the Needs me
   filter) or is in progress, and counts the rest with the tab it is in
   ("12 more without a due date: Issues (press 2)"): a tracker's undated

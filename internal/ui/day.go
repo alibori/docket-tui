@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 
 type section struct {
 	title  string
+	note   string // after the title and count
 	items  []model.Item
 	empty  string // shown when items is empty; default "None."
 	accent bool   // heading in the accent colour: today
@@ -18,7 +20,8 @@ type section struct {
 	more   string // a muted line after the items: what was left out, and where it is
 }
 
-// daySections groups the focused day's items. Overdue and "No due date"
+// daySections groups the focused day's items. Today starts with what the
+// user picked, which is then in no other section. Overdue and "No due date"
 // only appear when the focused day is today; of the undated items only
 // those that need you or are under way, so hundreds of backlog issues
 // don't bury the day. The rest are counted, with the tab they are in.
@@ -30,6 +33,9 @@ func (m Model) daySections() []section {
 	var overdue, today, undated []model.Item
 	left := map[tabKind]int{}
 	for _, it := range vis {
+		if _, ok := m.picks[it.ID]; ok {
+			continue
+		}
 		switch model.BucketOf(it, m.now) {
 		case model.Overdue:
 			overdue = append(overdue, it)
@@ -46,11 +52,36 @@ func (m Model) daySections() []section {
 	sortItems(overdue)
 	sortItems(today)
 	sortItems(undated)
+	picked, note := m.picked()
 	return []section{
+		{title: "Picked", note: note, items: picked},
 		{title: "Overdue", items: overdue, alarm: true},
 		{title: "Due today", items: today, empty: "Nothing due."},
 		{title: "No due date", items: undated, more: leftOut(left)},
 	}
+}
+
+// picked are the picked items in the order picked, and how many are from
+// before today. The user chose them, so of the filters only the search and
+// Hide finished apply.
+func (m Model) picked() (items []model.Item, note string) {
+	old := 0
+	hide := m.presetOn[tabAgenda][0] // Hide finished
+	for _, it := range m.items {
+		at, ok := m.picks[it.ID]
+		if !ok || !m.matches(it) || hide && !notFinished(m, it) {
+			continue
+		}
+		items = append(items, it)
+		if at.Before(model.StartOfDay(m.now)) {
+			old++
+		}
+	}
+	slices.SortFunc(items, func(a, b model.Item) int { return m.picks[a.ID].Compare(m.picks[b.ID]) })
+	if old > 0 {
+		note = fmt.Sprintf(" · %d from before today", old)
+	}
+	return items, note
 }
 
 // tabOf is the source tab an item is listed in.
@@ -91,7 +122,7 @@ func (m Model) dayView(w, h int) string {
 	}
 	var secs []section
 	for _, s := range m.daySections() {
-		if len(s.items) > 0 || s.empty != "" || s.more != "" { // hide empty Overdue / No due date
+		if len(s.items) > 0 || s.empty != "" || s.more != "" { // hide empty Picked / Overdue / No due date
 			secs = append(secs, s)
 		}
 	}

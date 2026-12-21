@@ -264,14 +264,14 @@ func (m Model) detailHints() []string {
 	}
 	hints := []string{m.hint("esc", "close"), m.hint("o", "browser")}
 	if it.Kind == model.KindMessage {
-		hints = append(append(hints, m.hint("x", "done")), m.messageHints(it)...)
+		hints = append(append(hints, m.hint("x", "done"), m.hint("z", "snooze"), m.pickHint(it)), m.messageHints(it)...)
 		if e := m.details[it.ID]; len(e.d.Comments) > 1 && !e.loading {
 			hints = append(hints, m.hint("e", map[bool]string{false: "expand all", true: "fold"}[m.expanded]))
 		}
 	} else {
-		hints = append(hints, m.hint("x", "dismiss"))
+		hints = append(hints, m.hint("x", "dismiss"), m.hint("z", "snooze"), m.pickHint(it))
 	}
-	hints = append(hints, m.hint("z", "snooze"), m.hint("← →", "previous/next"))
+	hints = append(hints, m.hint("← →", "previous/next"))
 	if n := len(m.detailContent(m.detailWidth())); n > m.popupPage() {
 		hints = append(hints, m.scrollHint(n))
 	}

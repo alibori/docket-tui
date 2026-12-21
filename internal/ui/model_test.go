@@ -1145,6 +1145,87 @@ func TestSnooze(t *testing.T) {
 	}
 }
 
+// p puts an item in today's Picked section, in the order picked and only
+// there, whatever the filters, until p again.
+func TestPicks(t *testing.T) {
+	st, _ := store.Open(":memory:")
+	defer st.Close()
+	syncDemo(t, st)
+	var m tea.Model = New(Options{Store: st, Config: config.Config{},
+		Sources: func(config.Config) ([]sources.Instance, error) { return sources.DemoInstances(), nil }})
+	key := func(s string) { // presses s; p also saves and reads the cache back (no side panel at this width, so its cmd is only that)
+		t.Helper()
+		var cmd tea.Cmd
+		m, cmd = m.Update(tea.KeyPressMsg{Text: s, Code: []rune(s)[0]})
+		if s == "p" {
+			if cmd == nil {
+				t.Fatal("p did nothing")
+			}
+			m, _ = m.Update(cmd())
+		}
+	}
+	section := func(i int) string {
+		s := m.(Model).daySections()[i]
+		var titles []string
+		for _, it := range s.items {
+			titles = append(titles, it.Title)
+		}
+		return s.title + ": " + strings.Join(titles, ", ")
+	}
+	selected := func() string { it, _ := m.(Model).selected(); return it.Title }
+	is := func(what, got, want string) {
+		t.Helper()
+		if got != want {
+			t.Fatalf("%s = %q, want %q", what, got, want)
+		}
+	}
+	const login, marta, office = "Fix login redirect loop on Safari", "Reply to Marta about the Q1 estimate", "Office closed on 24 December"
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 40})
+	m, _ = m.Update(m.(Model).load())
+
+	key("j")
+	is("selected", selected(), marta)
+	key("p")
+	is("top", section(0), "Picked: "+marta)
+	is("overdue", section(1), "Overdue: "+login)
+	is("selected after p", selected(), "Export invoices as CSV") // on to the next one, as after x
+	key("k")
+	key("p")
+	is("top", section(0), "Picked: "+marta+", "+login)
+	if s := ansi.Strip(m.View().Content); !strings.Contains(s, "Picked · 2") || strings.Contains(s, "from before today") || strings.Contains(s, "Overdue") {
+		t.Fatalf("day view:\n%s", s)
+	}
+
+	// A mail that asks nothing is not in the Agenda, unless picked.
+	key("4")
+	for selected() != office {
+		key("j")
+	}
+	key("p")
+	is("selected in the Inbox", selected(), office)
+	key("1")
+	key("f") // Needs me: picks stay all the same
+	key("j")
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	is("top", section(0), "Picked: "+marta+", "+login+", "+office)
+
+	// In the details p stays on the item; tomorrow it is still there, and counted.
+	key("g")
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if s := ansi.Strip(m.View().Content); !strings.Contains(s, "p  unpick") {
+		t.Fatalf("details:\n%s", s)
+	}
+	key("p")
+	is("selected in the details", selected(), marta)
+	is("top", section(0), "Picked: "+login+", "+office)
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	m, _ = m.Update(clockMsg(time.Now().AddDate(0, 0, 1)))
+	if s := ansi.Strip(m.View().Content); !strings.Contains(s, "Picked · 2 · 2 from before today") {
+		t.Fatalf("tomorrow:\n%s", s)
+	}
+}
+
 // Error text from outside (a Jira message, a program's stderr) reaches the
 // screen without its terminal escapes.
 func TestErrorTextCleaned(t *testing.T) {

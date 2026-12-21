@@ -10,6 +10,7 @@ type keyMap struct {
 	Presets, NextTab, PrevTab, Draft, MarkRead        key.Binding
 	ExpandAll, PageUp, PageDown, Top, Bottom          key.Binding
 	Dismissed, Delete, Label, Snooze, SnoozeWeek      key.Binding
+	Pick                                              key.Binding
 }
 
 func b(keys ...string) key.Binding { return key.NewBinding(key.WithKeys(keys...)) }
@@ -29,6 +30,7 @@ var keys = keyMap{
 	Dismiss:    b("x"),
 	Snooze:     b("z"), // hide until tomorrow
 	SnoozeWeek: b("Z"), // hide until next Monday
+	Pick:       b("p"), // put in, or take out of, today's Picked section
 	Undo:       b("u"),
 	Dismissed:  b("U"), // the dismissed and snoozed items, to bring one back
 	Refresh:    b("r"),
