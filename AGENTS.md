@@ -13,6 +13,7 @@ them in the same change.
 | `docs/sources.md`         | setup and behaviour of GitHub, Bitbucket, Jira, IMAP    | a built-in source                  |
 | `docs/command-sources.md` | the JSON protocol, item fields, optional commands, mail with an AI | command sources or `model.Item` |
 | `docs/keys.md`            | every key, pick/dismiss/snooze, troubleshooting         | a key, or what a user does when something fails |
+| `docs/screenshots.md`     | a picture of every screen, taken with `--demo` in `docs/screenshots/` | how a screen looks: say which pictures are out of date |
 | `docs/design.md`          | **Design decisions**: why things are as they are        | anything: read its section first, add a bullet for a choice someone might undo |
 
 Everything for agents lives in `.ai/`:

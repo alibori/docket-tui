@@ -25,6 +25,10 @@ label and `#` moves a mail to the trash.
 > setup. Before 1.0, a minor version may change behaviour (see the
 > [changelog](CHANGELOG.md)). Bug reports are very welcome.
 
+<p align="center"><a href="docs/screenshots.md"><img src="docs/screenshots/day.png" alt="The Day view: overdue items, items due today and items without a due date, with the selected one's details on the right" width="900"></a></p>
+
+[More screenshots](docs/screenshots.md): every view, the details and the settings.
+
 ## Install
 
 Runs on Linux and macOS (not Windows). Download a binary from the
@@ -93,6 +97,7 @@ All of them, and troubleshooting: [Keys](docs/keys.md).
 - [Sources](docs/sources.md): setting up GitHub, Bitbucket, Jira and mail.
 - [Command sources](docs/command-sources.md): plug in any program, or an AI
   that reads your mail.
+- [Screenshots](docs/screenshots.md): every screen.
 - [Keys](docs/keys.md): every key, and troubleshooting.
 - [Design decisions](docs/design.md): why docket works the way it does.
 
