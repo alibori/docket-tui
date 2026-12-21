@@ -47,3 +47,15 @@ func TestFieldParseFormat(t *testing.T) {
 		t.Errorf("format = %q", got)
 	}
 }
+
+// Issues and pull requests refresh by themselves unless that is turned off.
+func TestDefaultInterval(t *testing.T) {
+	for _, typ := range []Type{jiraType, githubType} {
+		if n := typ.WithDefaults(Settings{}).Int("interval_minutes"); n != 5 {
+			t.Errorf("%s: every %d minutes, want 5", typ.Name, n)
+		}
+		if n := typ.WithDefaults(Settings{"interval_minutes": 0}).Int("interval_minutes"); n != 0 {
+			t.Errorf("%s: 0 became %d", typ.Name, n)
+		}
+	}
+}

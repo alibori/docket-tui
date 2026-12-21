@@ -11,7 +11,14 @@ before 1.0, a minor version may change behaviour.
   fixes. Instead, use an `imap` source (unread mail, without AI) or a command
   source around the AI of your choice.
 
+### Changed
+- Jira and GitHub sources refresh every 5 minutes, existing ones too. Set
+  their new `interval_minutes` to 0 for only at start and on `r`, as before.
+
 ### Added
+- **Desktop notifications** for new mail and what newly needs you: set
+  `notifications` to `"terminal"` or `"system"` in `config.toml`. Off by
+  default.
 - **`docket --update`** replaces docket with the latest release.
 - **Gmail with a browser sign-in** (experimental), for accounts without app passwords: fill
   in a Google client ID and secret of your own in the `imap` source, then

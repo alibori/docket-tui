@@ -27,10 +27,10 @@ config.toml + OS keyring ──► config.Instances ──► []sources.Instance
 | `internal/proc`     | command lines and process groups                                      |
 | `internal/model`    | `Item`, kinds, stages, `Clean`/`CleanItem`, date helpers             |
 | `internal/sources`  | `Source`, `Detailer`, `Drafter`, `MailActor`, `Quoter`, `Deleter`, `Labeler`, `SignIner`; the type registry; Jira, GitHub, IMAP, command, demo |
-| `internal/refresh`  | `Run`: fetch one source and store its snapshot                       |
+| `internal/refresh`  | `Run`: fetch one source, store its snapshot, tell what is worth a notification                       |
 | `internal/store`    | SQLite cache: items, `dismissed`, `sync`, `prefs`                     |
 | `internal/config`   | `config.toml` load/save, secrets in keyring, themes, XDG dirs, profiles |
-| `internal/ui`       | Bubble Tea v2 model: `model.go` (state, Update, keys), `layout.go` (header, help, footer, status bar), `tabs.go`, `day/week/month.go`, `detail.go`, `filters.go`, `settings.go`, `styles.go` |
+| `internal/ui`       | Bubble Tea v2 model: `model.go` (state, Update, keys), `layout.go` (header, help, footer, status bar), `tabs.go`, `day/week/month.go`, `detail.go`, `filters.go`, `settings.go`, `notify.go` (desktop notifications), `styles.go` |
 
 ## Invariants: do not break
 

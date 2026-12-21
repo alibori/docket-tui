@@ -89,6 +89,7 @@ type Model struct {
 	tab      tabKind                // Agenda or a source
 	presetOn [tabCount][]bool       // which presets (filters.go) are on, per tab
 	dark     bool                   // terminal background is dark
+	focused  bool                   // the terminal said the user is looking at docket; false if it never says
 	imgProto tea.ImageProtocol      // how the terminal draws pictures (Auto until it answers)
 	pickSel  int                    // selected row in the f popup
 	gone     []model.Item           // the U popup's dismissed items, last dismissed first
@@ -134,6 +135,7 @@ type (
 	syncDoneMsg struct {
 		source string
 		done   chan struct{} // which run ended: a stopped one may end after the next has started
+		notify []model.Item  // what the sync brought that is worth a notification
 	}
 	refreshMsg struct{ all bool }
 	clockMsg   time.Time
@@ -373,8 +375,8 @@ func (m *Model) refreshOne(in sources.Instance) tea.Cmd {
 		if ok {
 			<-old.done
 		}
-		refresh.Run(ctx, st, in) // logs and stores how it went
-		return syncDoneMsg{source: in.Name, done: done}
+		res := refresh.Run(ctx, st, in) // logs and stores how it went
+		return syncDoneMsg{source: in.Name, done: done, notify: res.Notify}
 	})
 }
 
@@ -434,8 +436,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case syncDoneMsg:
 		if m.running[msg.source].done == msg.done {
 			delete(m.running, msg.source)
+			return m, tea.Batch(m.load, m.notify(msg.source, msg.notify))
 		}
 		return m, m.load
+	case tea.FocusMsg:
+		m.focused = true
+		return m, nil
+	case tea.BlurMsg:
+		m.focused = false
+		return m, nil
 	case refreshMsg:
 		return m, m.refresh(msg.all)
 	case tickMsg:
@@ -1341,6 +1350,7 @@ func (m Model) View() tea.View {
 	v.Images = m.logoImage()
 	v.AltScreen = true
 	v.WindowTitle = "docket"
+	v.ReportFocus = true // for notify
 	return v
 }
 

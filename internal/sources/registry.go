@@ -172,6 +172,10 @@ func (t Type) WithDefaults(s Settings) Settings {
 // DefaultJQL shows issues assigned to me that are not done.
 const DefaultJQL = "assignee = currentUser() AND statusCategory != Done ORDER BY priority DESC"
 
+// intervalField is how often a source quick enough to check often refreshes.
+var intervalField = Field{Key: "interval_minutes", Label: "Refresh (min)", Kind: Number, Default: "5",
+	Help: "Minutes between automatic refreshes, besides at start and on r. 0 = only then."}
+
 // issueFields are the display options every issue source has.
 var issueFields = []Field{
 	{Key: "hide_statuses", Label: "Hide statuses", Kind: List, Default: "Done",
@@ -191,6 +195,7 @@ var jiraType = Type{
 			Help: "A classic API token: id.atlassian.com → Security → Create API token (not \"with scopes\")."},
 		{Key: "jql", Label: "JQL", Default: DefaultJQL,
 			Help: "Which issues to show. Default: assigned to me and not done."},
+		intervalField,
 	}, issueFields...),
 	New: func(s Settings) (Source, error) {
 		url := strings.TrimRight(s.Str("base_url"), "/")
@@ -216,6 +221,7 @@ var githubType = Type{
 			Help: "Empty = the token of `gh auth login`, or $GITHUB_TOKEN. Needs read access to your repos."},
 		{Key: "api_url", Label: "API URL", Placeholder: "https://api.github.com",
 			Help: "For GitHub Enterprise Server: its API address, e.g. https://github.example.com/api/v3. Empty = github.com."},
+		intervalField,
 	},
 	New: func(s Settings) (Source, error) {
 		for _, org := range s.List("orgs") {

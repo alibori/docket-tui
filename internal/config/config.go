@@ -33,8 +33,26 @@ type Source struct {
 
 // Config is the whole config.toml.
 type Config struct {
-	Theme   string   // a file in Dir()/themes, without .toml; "" = the built-in one
-	Sources []Source // in file order
+	Theme         string   // a file in Dir()/themes, without .toml; "" = the built-in one
+	Notifications string   // one of the Notify… ways; "" or anything else = off
+	Sources       []Source // in file order
+}
+
+// Ways to show a desktop notification.
+const (
+	NotifyOff      = "off"
+	NotifyTerminal = "terminal" // ask the terminal, which also works over SSH
+	NotifySystem   = "system"   // ask the desktop of the computer docket runs on
+)
+
+// CheckNotifications says what is wrong with the notifications setting, if
+// anything.
+func (c Config) CheckNotifications() error {
+	switch c.Notifications {
+	case "", NotifyOff, NotifyTerminal, NotifySystem:
+		return nil
+	}
+	return fmt.Errorf("notifications = %q: write off, terminal or system", c.Notifications)
 }
 
 // Find is the source called name, and its index (-1 if none).
@@ -200,14 +218,15 @@ func Load(path string) (cfg Config, created bool, err error) {
 		return cfg, true, Save(path, cfg)
 	}
 	var raw struct {
-		Theme   string
-		Sources map[string]map[string]any `toml:"sources"`
+		Theme         string
+		Notifications string
+		Sources       map[string]map[string]any `toml:"sources"`
 	}
 	md, err := toml.DecodeFile(path, &raw)
 	if err != nil {
 		return cfg, false, fmt.Errorf("%s: %w", path, err)
 	}
-	cfg.Theme = raw.Theme
+	cfg.Theme, cfg.Notifications = raw.Theme, raw.Notifications
 	for _, k := range md.Keys() { // file order, which md.Keys keeps
 		if len(k) != 2 || k[0] != "sources" || slices.ContainsFunc(cfg.Sources, func(s Source) bool { return s.Name == k[1] }) {
 			continue
@@ -253,6 +272,13 @@ func Save(path string, cfg Config) error {
 # in order). See the README for the built-in values.
 `)
 	fmt.Fprintf(&b, "theme = %s\n", quote(cfg.Theme))
+	b.WriteString(`#
+# notifications: "off", "terminal" (your terminal shows them, also over SSH)
+# or "system" (notify-send on Linux, osascript on macOS). They tell you about
+# new mail and what newly needs you, with its title, while docket is open but
+# not in front.
+`)
+	fmt.Fprintf(&b, "notifications = %s\n", quote(cmp.Or(cfg.Notifications, NotifyOff)))
 	for _, s := range cfg.Sources {
 		t, _ := sources.TypeNamed(s.Type)
 		fmt.Fprintf(&b, "\n[sources.%s]\ntype = %s\n", tableKey(s.Name), quote(s.Type))

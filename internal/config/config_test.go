@@ -243,3 +243,24 @@ func TestHiddenSecret(t *testing.T) {
 		t.Errorf("left in the keyring: %q", v)
 	}
 }
+
+// The notifications setting survives a save, is off unless set, and a value
+// docket doesn't know is named.
+func TestNotifications(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	for set, want := range map[string]string{"": NotifyOff, NotifyTerminal: NotifyTerminal, NotifySystem: NotifySystem, "loud": "loud"} {
+		if err := Save(path, Config{Notifications: set}); err != nil {
+			t.Fatal(err)
+		}
+		got, _, err := Load(path)
+		if err != nil || got.Notifications != want {
+			t.Errorf("%q loaded as %q, want %q (%v)", set, got.Notifications, want, err)
+		}
+		if bad := got.CheckNotifications() != nil; bad != (set == "loud") {
+			t.Errorf("%q: %v", set, got.CheckNotifications())
+		}
+	}
+	if err := (Config{}).CheckNotifications(); err != nil {
+		t.Errorf("unset: %v", err)
+	}
+}

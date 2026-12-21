@@ -83,6 +83,12 @@ func run() error {
 		slog.Warn("theme", "err", err)
 		opts.Notice, opts.NoticeErr = err.Error()+". Using the built-in theme.", true
 	}
+	if err := cfg.CheckNotifications(); err != nil {
+		slog.Warn("notifications", "err", err)
+		if opts.Notice == "" {
+			opts.Notice, opts.NoticeErr = err.Error()+". They are off.", true
+		}
+	}
 	if created {
 		opts.Notice, opts.NoticeErr = "Welcome! Press s to add your first source.", false
 	}

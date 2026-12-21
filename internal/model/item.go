@@ -42,6 +42,20 @@ type Item struct {
 	Ref       string // the source's own id for follow-ups, e.g. the Gmail thread id
 }
 
+// NeedsMe is whether it waits for the user: the Needs me filter, and what
+// is worth a notification.
+func (it Item) NeedsMe() bool {
+	switch it.Kind {
+	case KindReview:
+		return true
+	case KindMessage:
+		return it.Status == AskReply
+	case KindChange:
+		return it.Priority >= 3 // failing checks or changes requested
+	}
+	return it.Priority >= 4 // High or Highest
+}
+
 // Stages: where an item is in its workflow (Jira's status category).
 const (
 	StageTodo  = "todo"

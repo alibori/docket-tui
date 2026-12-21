@@ -17,6 +17,7 @@ import (
 type Result struct {
 	Source string
 	Count  int
+	Notify []model.Item // new mail, and items that are new and need the user or now do
 	Err    error
 }
 
@@ -36,8 +37,12 @@ func Run(ctx context.Context, st *store.Store, inst sources.Instance) Result {
 		items[i] = model.CleanItem(items[i])
 		items[i].Source, items[i].ID = name, name+":"+items[i].ID
 	}
+	var notify []model.Item
 	if err == nil {
-		err = st.Replace(name, items)
+		old, oerr := st.Items()
+		if err = st.Replace(name, items); err == nil && oerr == nil && !since.IsZero() { // all is new on a first sync
+			notify = news(st, name, old)
+		}
 	}
 	if rerr := st.RecordSync(name, start, err); rerr != nil {
 		slog.Error("record sync", "source", name, "err", rerr)
@@ -47,5 +52,28 @@ func Run(ctx context.Context, st *store.Store, inst sources.Instance) Result {
 		return Result{Source: name, Err: err}
 	}
 	slog.Info("sync ok", "source", name, "items", len(items), "since", since, "took", time.Since(start))
-	return Result{Source: name, Count: len(items)}
+	return Result{Source: name, Count: len(items), Notify: notify}
+}
+
+// news are source name's stored items worth a notification, given the ones
+// stored before the sync: new mail, and items that are new and need the
+// user or now do. The store leaves out the dismissed ones.
+func news(st *store.Store, name string, old []model.Item) []model.Item {
+	items, err := st.Items()
+	if err != nil {
+		slog.Error("read items to notify about", "source", name, "err", err)
+		return nil
+	}
+	before := map[string]model.Item{}
+	for _, it := range old {
+		before[it.ID] = it
+	}
+	var out []model.Item
+	for _, it := range items {
+		was, known := before[it.ID]
+		if it.Source == name && (it.NeedsMe() && !was.NeedsMe() || it.Kind == model.KindMessage && !known) {
+			out = append(out, it)
+		}
+	}
+	return out
 }

@@ -37,17 +37,7 @@ func notFinished(m Model, it model.Item) bool {
 	})
 }
 
-func needsMe(_ Model, it model.Item) bool {
-	switch it.Kind {
-	case model.KindReview:
-		return true
-	case model.KindMessage:
-		return it.Status == model.AskReply
-	case model.KindChange:
-		return it.Priority >= 3 // failing checks or changes requested
-	}
-	return it.Priority >= 4 // High or Highest
-}
+func needsMe(_ Model, it model.Item) bool { return it.NeedsMe() }
 
 func overdueOrToday(m Model, it model.Item) bool {
 	b := model.BucketOf(it, m.now)

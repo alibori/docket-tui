@@ -143,6 +143,29 @@ sources  = ["#4169e2", "#8b5bd6", "#e49024", "#1f8a4c", "#0e7c86", "#c2337a"]
 A missing or broken theme is named in the footer and docket uses the
 built-in one.
 
+### Notifications
+
+docket can tell you about new mail, and about items that newly need you
+(review requests, messages to answer, your changes whose checks fail or that
+got changes requested, High issues), with a desktop notification. Set it at the
+top of `config.toml`, above the sources, and restart docket:
+
+```toml
+notifications = "system"
+```
+
+| Value        | Shows them with                                                 |
+| ------------ | --------------------------------------------------------------- |
+| `"off"`      | nothing (the default)                                           |
+| `"terminal"` | your terminal (kitty, Ghostty, WezTerm, foot, iTerm2, …), also over SSH; nothing happens in others, and a multiplexer may hold them back |
+| `"system"`   | `notify-send` on Linux (package `libnotify`), `osascript` on macOS |
+
+They come only while docket is open, when a source refreshes (see
+`interval_minutes`) and docket isn't in front; a terminal that doesn't report
+that gets them always. A source's first refresh and dismissed items
+never notify. Notifications show titles and mail subjects, perhaps on your
+lock screen too.
+
 Tokens are never written to the file: they are kept in the OS keyring
 (GNOME Keyring / KWallet via Secret Service, macOS Keychain) as
 `<name>.<key>`, and `$DOCKET_<NAME>_<KEY>` overrides them (e.g.
@@ -158,11 +181,13 @@ email = "you@example.com"
 jql = "assignee = currentUser() AND statusCategory != Done ORDER BY priority DESC"
 hide_statuses = ["Done"]           # hidden by the "Hide finished" filter
 status_order = []                  # Issues tab sections first, e.g. ["To Do", "Backlog"]
+interval_minutes = 5               # minutes between refreshes; 0 = only at start and on r
 
 [sources.github]
 type = "github"
 orgs = []                          # empty = all
 api_url = ""                       # GitHub Enterprise Server API; empty = github.com
+interval_minutes = 5
 
 [sources.mail]
 type = "imap"
@@ -490,6 +515,13 @@ source still returns it) to bring back any one, and
   token, and checks the archive against the release's `checksums.txt`: that
   catches a damaged download, not a hijacked GitHub account. A docket built
   between releases is refused, since the latest release may be older.
+- **Notifications compare a sync with the items stored before it**, in
+  `refresh.Run`, so they need no table of their own and what arrived while
+  docket was closed is still told at the next start. One per source and sync,
+  however many items. They are off by default, since they put titles on the
+  desktop, and there is no background service to send them from. `system` is
+  there besides `terminal` because multiplexers may not pass a terminal's
+  notifications on.
 - **Dismissals** are a separate `dismissed` table that `Items()` filters out,
   so they survive the replace-on-sync above and apply to any source.
 - **Day view of today** shows Overdue, Due today and No due date (and moves
