@@ -11,11 +11,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/emersion/go-imap/v2"
+	"github.com/emersion/go-imap/v2/imapclient"
 	"github.com/emersion/go-imap/v2/imapserver"
 	"github.com/emersion/go-imap/v2/imapserver/imapmemserver"
 	"github.com/emersion/go-sasl"
@@ -25,9 +27,19 @@ import (
 
 // fakeIMAP serves mails (oldest first, an hour apart, the last one just now)
 // from memory over TLS, and returns a source for them.
-func fakeIMAP(t *testing.T, startTLS bool, mails ...string) (IMAP, *imapmemserver.User) {
+func fakeIMAP(t *testing.T, startTLS bool, mails ...string) (IMAP, *fakeUser) {
 	t.Helper()
-	user := imapmemserver.NewUser("ana", "app-password")
+	return fakeIMAPWith(t, startTLS, []imap.Cap{imap.CapMove, imap.CapUIDPlus, imap.CapListExtended, imap.CapSpecialUse}, mails...)
+}
+
+// fakeIMAPWith is fakeIMAP on a server with only these extensions.
+func fakeIMAPWith(t *testing.T, startTLS bool, extensions []imap.Cap, mails ...string) (IMAP, *fakeUser) {
+	t.Helper()
+	caps := imap.CapSet{imap.CapIMAP4rev1: {}}
+	for _, c := range extensions {
+		caps[c] = struct{}{}
+	}
+	user := &fakeUser{User: imapmemserver.NewUser("ana", "app-password"), roles: map[string][]imap.MailboxAttr{"INBOX": nil}}
 	if err := user.Create("INBOX", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -39,15 +51,16 @@ func fakeIMAP(t *testing.T, startTLS bool, mails ...string) (IMAP, *imapmemserve
 		}
 	}
 	mem := imapmemserver.New()
-	mem.AddUser(user)
+	mem.AddUser(user.User)
 
 	web := httptest.NewTLSServer(nil) // only for its certificate
 	web.Close()
 	conf := &tls.Config{Certificates: web.TLS.Certificates}
 	srv := imapserver.New(&imapserver.Options{
 		NewSession: func(*imapserver.Conn) (imapserver.Session, *imapserver.GreetingData, error) {
-			return oauthSession{mem.NewSession()}, nil, nil
+			return oauthSession{mem.NewSession().(imapserver.SessionIMAP4rev2), user}, nil, nil
 		},
+		Caps:      caps,
 		TLSConfig: conf,
 		Logger:    log.New(io.Discard, "", 0),
 	})
@@ -68,7 +81,29 @@ func fakeIMAP(t *testing.T, startTLS bool, mails ...string) (IMAP, *imapmemserve
 }
 
 // oauthSession also takes XOAUTH2, with the token "good.token".
-type oauthSession struct{ imapserver.Session }
+type oauthSession struct {
+	imapserver.SessionIMAP4rev2
+	user *fakeUser
+}
+
+// fakeUser also has its folders' roles, which imapmemserver forgets.
+type fakeUser struct {
+	*imapmemserver.User
+	roles map[string][]imap.MailboxAttr
+}
+
+func (s oauthSession) List(w *imapserver.ListWriter, _ string, _ []string, options *imap.ListOptions) error {
+	for name, role := range s.user.roles {
+		data := imap.ListData{Mailbox: name, Delim: '/'}
+		if options.ReturnSpecialUse {
+			data.Attrs = role
+		}
+		if err := w.WriteList(&data); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 func (oauthSession) AuthenticateMechanisms() []string { return []string{"XOAUTH2"} }
 
@@ -154,6 +189,169 @@ func TestIMAP(t *testing.T) {
 		if items, _ := src.Fetch(ctx, time.Time{}); len(items) != 1 || items[0].ID != rich.ID {
 			t.Errorf("after marking one read: %+v", items)
 		}
+	}
+}
+
+// folder makes a mailbox, with a role if it has one.
+func folder(t *testing.T, user *fakeUser, name string, role ...imap.MailboxAttr) {
+	t.Helper()
+	if err := user.Create(name, nil); err != nil {
+		t.Fatal(err)
+	}
+	user.roles[name] = role
+}
+
+// subjects are the subjects of all the mail in a mailbox, sorted.
+func subjects(t *testing.T, src IMAP, mailbox string) string {
+	t.Helper()
+	src.Mailbox = mailbox
+	items, err := src.Fetch(context.Background(), time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, it := range items {
+		out = append(out, it.Title)
+	}
+	slices.Sort(out)
+	return strings.Join(out, ", ")
+}
+
+// refOf is the ref of the listed mail with that subject.
+func refOf(t *testing.T, src IMAP, subject string) string {
+	t.Helper()
+	items, err := src.Fetch(context.Background(), time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range items {
+		if it.Title == subject {
+			return it.Ref
+		}
+	}
+	t.Fatalf("no mail %q", subject)
+	return ""
+}
+
+// Delete moves only that mail, to the server's trash whatever its name.
+func TestIMAPDelete(t *testing.T) {
+	ctx := context.Background()
+	src, user := fakeIMAP(t, false, plainMail, richMail)
+	ref := refOf(t, src, "Your order")
+	if err := src.Delete(ctx, ref); err == nil || !strings.Contains(err.Error(), "trash") {
+		t.Errorf("no trash folder: %v", err)
+	}
+	folder(t, user, "Papelera", imap.MailboxAttrTrash)
+	if err := src.Delete(ctx, "999999.1"); err == nil || !strings.Contains(err.Error(), "rebuilt") {
+		t.Errorf("stale ref: %v", err)
+	}
+	if got := subjects(t, src, "INBOX"); got != "Café on Friday?, Your order" {
+		t.Fatalf("a refused delete changed the inbox: %s", got)
+	}
+	if err := src.Delete(ctx, ref); err != nil {
+		t.Fatal(err)
+	}
+	if in, trash := subjects(t, src, "INBOX"), subjects(t, src, "Papelera"); in != "Café on Friday?" || trash != "Your order" {
+		t.Errorf("inbox %q, trash %q", in, trash)
+	}
+
+	// No roles: a folder called Trash will do. UIDPLUS alone is enough to move.
+	src, user = fakeIMAPWith(t, false, []imap.Cap{imap.CapUIDPlus}, plainMail)
+	folder(t, user, "Trash")
+	if err := src.Delete(ctx, refOf(t, src, "Café on Friday?")); err != nil || subjects(t, src, "Trash") != "Café on Friday?" {
+		t.Errorf("by name: %v", err)
+	}
+
+	// Without MOVE and UIDPLUS, expunging would purge other deleted mail too.
+	src, user = fakeIMAPWith(t, false, nil, plainMail)
+	folder(t, user, "Trash")
+	if err := src.Delete(ctx, refOf(t, src, "Café on Friday?")); err == nil || subjects(t, src, "INBOX") == "" || subjects(t, src, "Trash") != "" {
+		t.Errorf("unsafe move: %v", err)
+	}
+}
+
+// threadMail is a mail with the headers that link a thread.
+func threadMail(subject, id, extra string) string {
+	return "From: Bo <bo@example.com>\nTo: ana@example.com\nSubject: " + subject + "\nMessage-ID: <" + id + ">\n" + extra + "\nHello\nthere\n"
+}
+
+// A draft answers the sender, threaded to the mail, and is only saved.
+func TestIMAPDraft(t *testing.T) {
+	ctx := context.Background()
+	src, user := fakeIMAP(t, false, threadMail("Plan", "b@x", "Reply-To: Team <team@example.com>\nReferences: <a@x>\n"))
+	ref := refOf(t, src, "Plan")
+	quote, err := src.Quote(ctx, ref)
+	if err != nil || !strings.Contains(quote, "Bo <bo@example.com> wrote:\n> Hello\n> there") {
+		t.Errorf("quote = %q, %v", quote, err)
+	}
+	if _, err := src.Draft(ctx, ref, "Sí"); err == nil || !strings.Contains(err.Error(), "drafts") {
+		t.Errorf("no drafts folder: %v", err)
+	}
+	folder(t, user, "Borradores", imap.MailboxAttrDrafts)
+	d, err := src.Draft(ctx, ref, "Sí, claro\n"+quote)
+	if err != nil || d.To != "Team <team@example.com>" || !strings.HasPrefix(d.Body, "Sí, claro") {
+		t.Fatalf("draft = %+v, %v", d, err)
+	}
+
+	box := src
+	box.Mailbox = "Borradores"
+	err = box.in(ctx, true, func(c *imapclient.Client, _ uint32) error {
+		msgs, err := c.Fetch(imap.SeqSetNum(1), &imap.FetchOptions{Flags: true, BodySection: []*imap.FetchItemBodySection{{Peek: true}}}).Collect()
+		if err != nil || len(msgs) != 1 {
+			t.Fatalf("saved: %d, %v", len(msgs), err)
+		}
+		raw := msgs[0].BodySection[0].Bytes
+		if !slices.Contains(msgs[0].Flags, imap.FlagDraft) {
+			t.Errorf("flags = %v", msgs[0].Flags)
+		}
+		for _, want := range []string{"Subject: Re: Plan\r\n", "<team@example.com>", "In-Reply-To: <b@x>\r\n", "References: <a@x> <b@x>\r\n"} {
+			if !strings.Contains(string(raw), want) {
+				t.Errorf("no %q in\n%s", want, raw)
+			}
+		}
+		if text := mailText(raw); !strings.HasPrefix(text, "Sí, claro\n") || !strings.Contains(text, "> there") {
+			t.Errorf("text = %q", text)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A label goes on every mail of the thread and no other; only the user's own
+// labels can be used, since copying to a system folder does more than label.
+func TestIMAPLabel(t *testing.T) {
+	ctx := context.Background()
+	src, user := fakeIMAP(t, false,
+		threadMail("One", "a@x", ""),
+		threadMail("Two", "b@x", "In-Reply-To: <a@x>\nReferences: <a@x>\n"),
+		threadMail("Three", "c@x", "In-Reply-To: <b@x>\nReferences: <a@x> <b@x>\n"),
+		threadMail("Other", "aa@x", "")) // contains a@x, but isn't it
+	folder(t, user, "Work")
+	folder(t, user, "Bin", imap.MailboxAttrTrash)
+	folder(t, user, "[Gmail]/Odd")
+	ref := refOf(t, src, "Two")
+	if _, ok := LabelerOf(src); ok {
+		t.Error("a server without labels offers them")
+	}
+	if err := src.Label(ctx, ref, "Work"); err == nil || subjects(t, src, "Work") != "" {
+		t.Errorf("labelled on another server: %v", err)
+	}
+	src.Gmail = true
+	for _, name := range []string{"Nope", "INBOX", "inbox", "Bin", "[Gmail]/Odd", ""} {
+		if err := src.Label(ctx, ref, name); err == nil || !strings.Contains(err.Error(), "label") {
+			t.Errorf("label %q: %v", name, err)
+		}
+	}
+	if err := src.Label(ctx, ref, "work"); err != nil {
+		t.Fatal(err)
+	}
+	if got := subjects(t, src, "Work"); got != "One, Three, Two" {
+		t.Errorf("labelled: %s", got)
+	}
+	if got := subjects(t, src, "INBOX"); got != "One, Other, Three, Two" {
+		t.Errorf("inbox after: %s", got)
 	}
 }
 
@@ -266,6 +464,12 @@ func TestIMAPType(t *testing.T) {
 		c.set["server"], c.set["username"] = "imap.example.com", "a"
 		if _, err := imapType.New(imapType.WithDefaults(c.set)); (err == nil) != c.ok {
 			t.Errorf("%v: %v", c.set, err)
+		}
+	}
+	for server, gmail := range map[string]bool{"imap.gmail.com": true, "IMAP.gmail.com:993": true, "imap.example.com": false} {
+		src, err := imapType.New(imapType.WithDefaults(Settings{"server": server, "username": "a", "password": "b"}))
+		if err != nil || src.(IMAP).Gmail != gmail {
+			t.Errorf("%s: %+v, %v", server, src, err)
 		}
 	}
 	for server, want := range map[string]string{

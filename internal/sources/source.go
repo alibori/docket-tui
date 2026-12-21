@@ -65,6 +65,25 @@ type MailActor interface {
 	MarkRead(ctx context.Context, ref string) error
 }
 
+// Quoter is a Drafter that saves the reply the user writes, rather than
+// writing one from instructions. Quote is what the reply starts from: the
+// message, quoted. Draft then gets the whole text as its instructions.
+type Quoter interface {
+	Drafter
+	Quote(ctx context.Context, ref string) (string, error)
+}
+
+// Deleter is implemented by sources that can move one message to the trash.
+type Deleter interface {
+	Delete(ctx context.Context, ref string) error
+}
+
+// Labeler is implemented by sources that can put one of the user's labels
+// on a message's thread.
+type Labeler interface {
+	Label(ctx context.Context, ref, label string) error
+}
+
 // maxBody caps one message's or description's text.
 const maxBody = 20000
 
@@ -95,4 +114,26 @@ func MailActorOf(src Source) (MailActor, bool) {
 	}
 	a, ok := src.(MailActor)
 	return a, ok
+}
+
+// QuoterOf is src as a Quoter, if the user writes its replies.
+func QuoterOf(src Source) (Quoter, bool) {
+	q, ok := src.(Quoter)
+	return q, ok
+}
+
+// DeleterOf is src as a Deleter, if it can delete messages.
+func DeleterOf(src Source) (Deleter, bool) {
+	d, ok := src.(Deleter)
+	return d, ok
+}
+
+// LabelerOf is src as a Labeler, if it can label threads. Of the mail
+// servers only Gmail has labels.
+func LabelerOf(src Source) (Labeler, bool) {
+	if s, ok := src.(IMAP); ok && !s.Gmail {
+		return nil, false
+	}
+	l, ok := src.(Labeler)
+	return l, ok
 }

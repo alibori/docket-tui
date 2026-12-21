@@ -278,8 +278,8 @@ func (m Model) mailTag(it model.Item) cell {
 	_, drafting := m.drafting[it.ID]
 	_, drafted := m.drafts[it.ID]
 	switch {
-	case m.marking[it.ID]:
-		tag = "marking read…"
+	case m.acting[it.ID] != "":
+		tag = m.acting[it.ID]
 	case drafting:
 		tag = "drafting…"
 	case drafted:

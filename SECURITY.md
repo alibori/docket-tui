@@ -25,10 +25,12 @@ an email) is treated as untrusted:
   0600, the cache and log directories with 0700.
 - Command sources run without a shell and with a time limit. An item's id
   is passed as one argument, and refused if it starts with `-`.
-- docket never writes to a source, except two actions on messages, each only
-  when you press its key: marking one read (`I`) and saving a reply draft
-  (`D`). An `imap` source only ever sets the read flag of that one mail;
-  everything else opens the mailbox read-only, always over verified TLS. Its
+- docket never writes to a source, except on messages, each action only
+  when you press its key: marking one read (`I`), saving a reply draft (`D`,
+  never sent) and, for `imap` sources, moving one mail to the trash (`#`) and
+  adding an existing Gmail label to a thread (`L`). It never empties the trash.
+  Mail is always read over verified TLS. While you write a reply, it is in a
+  temporary file only you can read, deleted once the draft is saved. An `imap` source's
   `token_command` runs like a command source, and the token it prints is
   never logged or shown. For
   a command source they are off until you name a program, and what that

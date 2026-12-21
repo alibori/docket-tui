@@ -16,8 +16,9 @@ None is set up for you, and you only need the ones you use.
 
 The aim is to keep the trackers and the mailbox closed: you read things in
 docket and only open the browser (`o`) to act. It never changes anything in
-your sources, with two exceptions on messages, each only when you press its key:
-`D` creates a reply draft (never sent) and `I` marks the thread read.
+your sources, except for messages, and there only when you press the key:
+`D` saves a reply draft (never sent), `I` marks as read, `L` adds a Gmail
+label and `#` moves a mail to the trash.
 `docket --demo` shows made-up items if you want to look around first.
 
 ## Install
@@ -228,7 +229,8 @@ one instead.
    browser, and docket checks your mail.
 
 Google calls the permission full access to your mail, as it has no smaller one
-for IMAP; docket only reads, and marks a mail read on `I`. The client secret
+for IMAP; docket only reads, and changes your mail on `I`, `D`, `L` and `#`
+(see below). The client secret
 and the sign-in are kept in the OS keyring. To take the permission back,
 remove the app in your Google account's security settings: deleting the
 source only deletes docket's copy. If Google shows an error page (your
@@ -253,12 +255,28 @@ self-signed certificate don't work.
 It lists the unread mail of one mailbox (at most the newest 100), and checks
 at start, on `r` and every `interval_minutes`. The side panel, or `enter`,
 shows the mail as plain text (the first 1 MB of it) with the names of its
-attachments. Reading a mail in docket doesn't mark it read; `I` does, and is
-the only thing docket ever changes in the mailbox.
+attachments. Reading a mail in docket doesn't mark it read.
+
+docket changes the mailbox only on these keys:
+
+- `I` marks the mail read.
+- `D` opens your editor (`$VISUAL`, else `$EDITOR`, else `vi`; one with its
+  own window needs its wait option, like `code --wait`) with the mail quoted.
+  Save and quit, and the reply is saved in your drafts folder, to the sender
+  only and in the same thread. docket **never sends it**: do that in your mail
+  app. An unchanged or empty file saves nothing. If the draft can't be saved,
+  your text stays in a file that the footer names.
+- `#` moves that one mail to the trash, without asking. `u` doesn't bring it
+  back: move it back in your mail app. Servers that can't move a single mail
+  safely (without `MOVE` or `UIDPLUS`) are refused.
+- `L` (Gmail only) adds a label you already have to the thread: to all of its
+  mails in this mailbox, read ones too. Type the label's whole name, in
+  any case; a nested one is `Parent/Child`. docket doesn't show which labels
+  a mail has.
 
 No AI reads this mail, so docket can't tell which ones need you: they show
 in the Inbox, not the Agenda. Each mail is shown on its own rather than as a
-thread, it can't draft replies (`D`), and `o` has no link to open.
+thread, docket doesn't write replies for you, and `o` has no link to open.
 For those, have an AI read it: see
 [Mail with an AI](#mail-with-an-ai) below.
 
@@ -404,15 +422,17 @@ for `examples/` that you have tried on a real mailbox is very welcome.
 | `o`            | open the item URL in the browser (`$BROWSER` if set, else `xdg-open` / `open`) |
 | `x` / `u`      | dismiss (messages: mark done) / undo the last one |
 | `U`            | dismissed items: `enter` brings one back          |
-| `D`            | message: draft a reply (saved as a draft, never sent), if its source can |
+| `D`            | message: draft a reply (saved as a draft, never sent), if its source can; for IMAP mail you write it in your editor |
 | `I`            | message: mark as read at the source, if it can   |
+| `L`            | Gmail over IMAP: label the thread                |
+| `#`            | IMAP mail: move to the trash                     |
 | `e`            | in a message thread: expand / fold older messages |
 | `r` / `R`      | refresh / also on-demand sources (like mail read by an AI) |
 | `/`            | search titles, statuses, sources and mail (enter keeps it, esc clears it) |
 | `f`            | this tab's filters (see below)                   |
 | `s`            | sources: add (`a`), edit (`enter`), delete (`x`), sign in to Gmail (`o`) |
 | `?`            | help                                             |
-| `q`            | quit (asks again while a reply is drafted or mail marked read) |
+| `q`            | quit (asks again while a reply is drafted or mail is being changed) |
 
 The footer always lists the keys of what is on screen, as many as fit;
 `?` lists them all. In the details, `x`, `I` and `← →` keep the popup open
@@ -544,7 +564,8 @@ source still returns it) to bring back any one, and
   standard input, where other users of the machine can't see them in the
   process list. The exit status decides whether a draft was saved; output
   docket can't read is only logged, since an error would invite a second
-  draft.
+  draft. Deleting and labelling (`#`, `L`) are for `imap` only so far: they
+  would be two more commands of the same kind.
 - **AIs through command sources**, not a layer over several AI tools
   inside docket: what keeps a run safe (tool allowlists, hooks, sign-in
   checks) differs in each tool and changes with its releases, so docket
@@ -553,7 +574,22 @@ source still returns it) to bring back any one, and
   release since 2022; its test server also lets the tests run the real
   protocol. One short connection per action, nothing kept open. An item's id
   is the mailbox's UIDVALIDITY with the mail's UID: if the server renumbers
-  its mails, an old id is refused rather than marking another one read.
+  its mails, an old id is refused rather than changing another one.
+- **Mail replies are drafts, never sent**: sending would need an SMTP server
+  and its settings, and a mail can't be taken back. You write them in your
+  own editor, since a one-line prompt is no place for a letter. A source whose
+  replies the user writes implements `Quoter`; for the others `D` asks for
+  instructions.
+- **Deleting is a move to the trash, one mail at a time**: other mails of its
+  thread may not be on screen. Without `MOVE` and `UIDPLUS` it is refused,
+  because the plain `EXPUNGE` left also purges every other mail flagged as
+  deleted. The trash and drafts folders are found by the role the server gives
+  them (their names are translated), else by name.
+- **Labels are Gmail's only**: other servers have keywords, which few mail apps
+  show. Gmail shows labels as folders, and a copy into one adds the label.
+  Its own folders are refused, as a copy to Trash or Spam moves the
+  mail. The thread is found by the mails' `References` headers, because the IMAP
+  library doesn't know Gmail's thread ids.
 - **No OAuth app of docket's own**: a public app has to be registered with
   each provider, and Google asks for a verification that can include a yearly
   security assessment. For Gmail the user brings a client ID, because work

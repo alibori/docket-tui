@@ -118,6 +118,12 @@ func (Demo) MarkRead(ctx context.Context, _ string) error {
 	return nil
 }
 
+// Delete pretends to delete a message, for trying the # key.
+func (d Demo) Delete(ctx context.Context, ref string) error { return d.MarkRead(ctx, ref) }
+
+// Label pretends to label a thread, for trying the L key.
+func (d Demo) Label(ctx context.Context, ref, _ string) error { return d.MarkRead(ctx, ref) }
+
 // Draft pretends to save a reply, for trying the D key.
 func (Demo) Draft(ctx context.Context, _, instructions string) (Draft, error) {
 	select {

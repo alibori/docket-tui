@@ -18,6 +18,9 @@ email) is **untrusted data**.
   until one answer with the right `state`; PKCE; access tokens stay in memory;
   the refresh token is a `Hidden` secret, in the keyring only. Its tokens go
   only to `imap.gmail.com`. No code, token or client secret in logs or errors.
+- **Mail text headed for a reply** is cleaned too: header values are put on
+  one line, addresses with odd characters dropped. The reply's temporary file
+  is 0600 and removed once saved.
 - **Command sources** run without a shell (`proc.SplitCommandLine`), with a time
   limit. Item ids go to them only through `program.runFor`: one argument,
   refused if it could be taken for a flag.

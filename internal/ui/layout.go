@@ -250,6 +250,8 @@ func (m Model) helpLines() []string {
 			row("x", "dismiss, or mark mail done (here only)"),
 			row("D", "mail: draft a reply (never sends)"),
 			row("I", "mail: mark as read"),
+			row("L", "mail: label the thread (Gmail)"),
+			row("#", "mail: move to the trash"),
 			row("u", "undo the last dismiss"),
 			row("U", "dismissed items, to bring back")),
 		group("In the details",
@@ -392,8 +394,8 @@ func (m Model) statusBar() string {
 	if !oldest.IsZero() {
 		parts = append([]string{m.st.muted.Render("synced " + ago(oldest, m.now))}, parts...)
 	}
-	if n := len(m.marking); n > 0 {
-		parts = append(parts, m.st.soft.Render(fmt.Sprintf("marking %d read…", n)))
+	if n := len(m.acting); n > 0 {
+		parts = append(parts, m.st.soft.Render(fmt.Sprintf("updating %d %s…", n, map[bool]string{true: "message", false: "messages"}[n == 1])))
 	}
 	if n := len(m.drafting); n > 0 {
 		var first time.Time
@@ -426,6 +428,8 @@ func (m Model) statusBar() string {
 // for flashFor.
 func (m Model) footer() string {
 	switch {
+	case m.replying != nil && m.labeling:
+		return " " + m.st.title.Render("Label ") + m.reply.View() + "  " + m.hint("enter", "add") + "  " + m.hint("esc", "cancel")
 	case m.replying != nil:
 		return " " + m.st.title.Render("Reply instructions ") + m.reply.View() + "  " + m.hint("enter", "save draft") + "  " + m.hint("esc", "cancel")
 	case m.mode == modeFilter:
@@ -502,6 +506,12 @@ func (m Model) messageHints(it model.Item) []string {
 	}
 	if _, ok := sources.MailActorOf(m.sourceOf(it)); ok {
 		hints = append(hints, m.hint("I", "mark read"))
+	}
+	if _, ok := sources.LabelerOf(m.sourceOf(it)); ok {
+		hints = append(hints, m.hint("L", "label"))
+	}
+	if _, ok := sources.DeleterOf(m.sourceOf(it)); ok {
+		hints = append(hints, m.hint("#", "delete"))
 	}
 	return hints
 }

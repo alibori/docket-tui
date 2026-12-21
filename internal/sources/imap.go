@@ -28,7 +28,7 @@ import (
 )
 
 // IMAP lists the unread mail of one mailbox on any IMAP server. Reading it
-// never marks it read; only MarkRead changes anything.
+// never marks it read; only MarkRead, Delete, Draft and Label change anything.
 type IMAP struct {
 	Addr           string // host:port
 	StartTLS       bool   // upgrade a plain connection, else TLS from the start
@@ -36,6 +36,7 @@ type IMAP struct {
 	Token          program      // prints an OAuth access token, used instead of Password
 	OAuth          *googleOAuth // a browser sign-in, used instead of Password; nil = none
 	Mailbox        string
+	Gmail          bool        // its folders are labels, so a mail can be in several
 	Days           int         // how far back to look; 0 = no limit
 	TLS            *tls.Config // nil except in tests
 }
@@ -228,7 +229,7 @@ func (s IMAP) Details(ctx context.Context, ref string) (Details, error) {
 			return fmt.Errorf("read the mail: %w", err)
 		}
 		if len(msgs) == 0 || msgs[0].Envelope == nil || len(msgs[0].BodySection) == 0 {
-			return errors.New("this mail is no longer in the mailbox: press r to refresh")
+			return errMailGone
 		}
 		m := msgs[0]
 		text := mailText(m.BodySection[0].Bytes)
@@ -248,8 +249,7 @@ func (s IMAP) Details(ctx context.Context, ref string) (Details, error) {
 	return d, err
 }
 
-// MarkRead sets the \Seen flag of one mail, the only thing docket ever
-// changes in a mailbox.
+// MarkRead sets the \Seen flag of one mail.
 func (s IMAP) MarkRead(ctx context.Context, ref string) error {
 	return s.in(ctx, false, func(c *imapclient.Client, validity uint32) error {
 		uid, err := mailUID(ref, validity)
@@ -258,6 +258,307 @@ func (s IMAP) MarkRead(ctx context.Context, ref string) error {
 		}
 		return c.Store(imap.UIDSetNum(uid), &imap.StoreFlags{Op: imap.StoreFlagsAdd, Silent: true, Flags: []imap.Flag{imap.FlagSeen}}, nil).Close()
 	})
+}
+
+// Delete moves one mail to the trash; the server empties that in its own time.
+func (s IMAP) Delete(ctx context.Context, ref string) error {
+	return s.in(ctx, false, func(c *imapclient.Client, validity uint32) error {
+		uid, err := mailUID(ref, validity)
+		if err != nil {
+			return err
+		}
+		// Without either, the library's Move ends in a plain EXPUNGE, which
+		// also purges every other mail flagged as deleted.
+		if !c.Caps().Has(imap.CapMove) && !c.Caps().Has(imap.CapUIDPlus) {
+			return errors.New("this mail server can't move a single mail safely: delete it in your mail app")
+		}
+		trash, err := roleFolder(c, imap.MailboxAttrTrash, "Trash")
+		if err != nil {
+			return err
+		}
+		if _, err := c.Move(imap.UIDSetNum(uid), trash).Wait(); err != nil {
+			return fmt.Errorf("move the mail to %q: %w", trash, err)
+		}
+		return nil
+	})
+}
+
+// Quote is the text a reply to one mail starts from: the mail, quoted.
+func (s IMAP) Quote(ctx context.Context, ref string) (string, error) {
+	d, err := s.Details(ctx, ref)
+	if err != nil {
+		return "", err
+	}
+	mail := d.Comments[0]
+	_, text, ok := strings.Cut(mail.Text, "\n\n") // past Details' "To:" line
+	if !ok || !strings.HasPrefix(mail.Text, "To: ") {
+		text = mail.Text
+	}
+	return fmt.Sprintf("\n\nOn %s, %s wrote:\n> %s\n", mail.When.Local().Format("Mon 2 Jan 2006 at 15:04"), mail.Author,
+		strings.ReplaceAll(text, "\n", "\n> ")), nil
+}
+
+// Draft saves text as a draft reply to the sender of one mail. Nothing is
+// sent: the user's mail app does that.
+func (s IMAP) Draft(ctx context.Context, ref, text string) (Draft, error) {
+	var d Draft
+	err := s.in(ctx, true, func(c *imapclient.Client, validity uint32) error {
+		uid, err := mailUID(ref, validity)
+		if err != nil {
+			return err
+		}
+		heads, err := mailHeads(c, uid)
+		if err != nil {
+			return err
+		}
+		if len(heads) == 0 {
+			return errMailGone
+		}
+		drafts, err := roleFolder(c, imap.MailboxAttrDrafts, "Drafts")
+		if err != nil {
+			return err
+		}
+		raw, to, err := s.reply(heads[0], text)
+		if err != nil {
+			return err
+		}
+		app := c.Append(drafts, int64(len(raw)), &imap.AppendOptions{Flags: []imap.Flag{imap.FlagDraft, imap.FlagSeen}})
+		_, err = app.Write(raw)
+		if cerr := app.Close(); err == nil {
+			err = cerr
+		}
+		if _, werr := app.Wait(); werr != nil { // the server's own reason, if it gave one
+			err = werr
+		}
+		if err != nil {
+			return fmt.Errorf("save the draft in %q: %w", drafts, err)
+		}
+		d = Draft{To: model.Clean(to, false), Body: model.Clean(text, true)}
+		return nil
+	})
+	return d, err
+}
+
+// reply builds the raw draft answering h, and says who it is to.
+func (s IMAP) reply(h mailHead, text string) (raw []byte, to string, err error) {
+	sender := h.env.ReplyTo
+	if len(sender) == 0 {
+		sender = h.env.From
+	}
+	var list []*mail.Address
+	for _, a := range sender {
+		if addr := a.Addr(); addr != "" && !strings.ContainsAny(addr, " \t\r\n<>,") {
+			list = append(list, &mail.Address{Name: oneLine(a.Name), Address: addr})
+		}
+	}
+	if len(list) == 0 {
+		return nil, "", errors.New("this mail has no address to reply to")
+	}
+	subject := oneLine(h.env.Subject) // a decoded subject may hold line breaks
+	if !strings.HasPrefix(strings.ToLower(subject), "re:") {
+		subject = strings.TrimSpace("Re: " + subject)
+	}
+	var head mail.Header
+	head.SetDate(time.Now())
+	head.SetSubject(subject)
+	head.SetAddressList("To", list)
+	if _, domain, ok := strings.Cut(s.User, "@"); ok { // else the mail app fills it in
+		head.SetAddressList("From", []*mail.Address{{Address: s.User}})
+		if err := head.GenerateMessageIDWithHostname(domain); err != nil {
+			return nil, "", err
+		}
+	}
+	if id := h.env.MessageID; id != "" {
+		head.SetMsgIDList("In-Reply-To", []string{id})
+		head.SetMsgIDList("References", append(slices.Clone(h.refs), id))
+	}
+	head.SetContentType("text/plain", map[string]string{"charset": "utf-8"})
+	var buf bytes.Buffer
+	w, err := mail.CreateSingleInlineWriter(&buf, head)
+	if err != nil {
+		return nil, "", err
+	}
+	if _, err := io.WriteString(w, text); err != nil {
+		return nil, "", err
+	}
+	if err := w.Close(); err != nil {
+		return nil, "", err
+	}
+	return buf.Bytes(), addresses(sender), nil
+}
+
+// Label puts one of the user's Gmail labels on the thread of a mail: on
+// each of its mails in this mailbox. Gmail shows a label as a folder, and
+// copying a mail there adds the label.
+func (s IMAP) Label(ctx context.Context, ref, label string) error {
+	if !s.Gmail {
+		return errors.New("only Gmail has labels")
+	}
+	return s.in(ctx, true, func(c *imapclient.Client, validity uint32) error {
+		uid, err := mailUID(ref, validity)
+		if err != nil {
+			return err
+		}
+		box, err := labelFolder(c, label)
+		if err != nil {
+			return err
+		}
+		uids, err := threadUIDs(c, uid)
+		if err != nil {
+			return err
+		}
+		if _, err := c.Copy(imap.UIDSetNum(uids...), box).Wait(); err != nil {
+			return fmt.Errorf("add the label %q: %w", box, err)
+		}
+		return nil
+	})
+}
+
+// labelFolder is the folder of the user's label called name, in any case.
+// Gmail's own folders are refused: a copy to Trash or Spam moves the mail.
+func labelFolder(c *imapclient.Client, name string) (string, error) {
+	boxes, err := folders(c)
+	if err != nil {
+		return "", err
+	}
+	match := ""
+	for _, b := range boxes {
+		system := strings.EqualFold(b.Mailbox, "INBOX") || strings.HasPrefix(b.Mailbox, "[Gmail]") || strings.HasPrefix(b.Mailbox, "[Google Mail]") ||
+			slices.ContainsFunc(b.Attrs, func(a imap.MailboxAttr) bool { return slices.Contains(notLabels, a) })
+		switch {
+		case system:
+		case b.Mailbox == name:
+			return name, nil
+		case strings.EqualFold(b.Mailbox, name):
+			match = b.Mailbox
+		}
+	}
+	if match == "" {
+		return "", fmt.Errorf("you have no label called %q: create it in Gmail first", name)
+	}
+	return match, nil
+}
+
+// notLabels are the attributes of folders that aren't the user's labels.
+var notLabels = []imap.MailboxAttr{
+	imap.MailboxAttrNoSelect, imap.MailboxAttrNonExistent, imap.MailboxAttrAll, imap.MailboxAttrArchive, imap.MailboxAttrDrafts,
+	imap.MailboxAttrFlagged, imap.MailboxAttrJunk, imap.MailboxAttrSent, imap.MailboxAttrTrash, imap.MailboxAttrImportant,
+}
+
+// roleFolder is the folder the server gives that role, whatever its name,
+// else the one called name.
+func roleFolder(c *imapclient.Client, role imap.MailboxAttr, name string) (string, error) {
+	boxes, err := folders(c)
+	if err != nil {
+		return "", err
+	}
+	match := ""
+	for _, b := range boxes {
+		if slices.Contains(b.Attrs, role) {
+			return b.Mailbox, nil
+		}
+		if strings.EqualFold(b.Mailbox, name) || strings.EqualFold(b.Mailbox, "INBOX"+string(b.Delim)+name) {
+			match = b.Mailbox
+		}
+	}
+	if match == "" {
+		return "", fmt.Errorf("can't find the %s folder of this mailbox", strings.ToLower(name))
+	}
+	return match, nil
+}
+
+// folders lists the account's folders, with their roles if the server
+// tells them.
+func folders(c *imapclient.Client) ([]*imap.ListData, error) {
+	var opts *imap.ListOptions
+	if c.Caps().Has(imap.CapSpecialUse) && c.Caps().Has(imap.CapListExtended) {
+		opts = &imap.ListOptions{ReturnSpecialUse: true}
+	}
+	boxes, err := c.List("", "*", opts).Collect()
+	if err != nil {
+		return nil, fmt.Errorf("list the mail folders: %w", err)
+	}
+	return boxes, nil
+}
+
+// mailHead is what links a mail to the others of its thread.
+type mailHead struct {
+	uid  imap.UID
+	env  *imap.Envelope
+	refs []string // the ids of the mails before it, oldest first
+}
+
+var errMailGone = errors.New("this mail is no longer in the mailbox: press r to refresh")
+
+// mailHeads reads the heads of the mails that are still there.
+func mailHeads(c *imapclient.Client, uids ...imap.UID) ([]mailHead, error) {
+	msgs, err := c.Fetch(imap.UIDSetNum(uids...), &imap.FetchOptions{UID: true, Envelope: true, BodySection: []*imap.FetchItemBodySection{
+		{Peek: true, Specifier: imap.PartSpecifierHeader, HeaderFields: []string{"References"}}}}).Collect()
+	if err != nil {
+		return nil, fmt.Errorf("read the mail's headers: %w", err)
+	}
+	var out []mailHead
+	for _, m := range msgs {
+		if m.Envelope == nil {
+			continue
+		}
+		h := mailHead{uid: m.UID, env: m.Envelope}
+		if len(m.BodySection) > 0 {
+			if e, _ := message.Read(bytes.NewReader(m.BodySection[0].Bytes)); e != nil {
+				h.refs, _ = (&mail.Header{Header: e.Header}).MsgIDList("References") // the ones before a broken one
+			}
+		}
+		if len(h.refs) == 0 {
+			h.refs = m.Envelope.InReplyTo
+		}
+		out = append(out, h)
+	}
+	return out, nil
+}
+
+// maxRefs is how many earlier mails of a thread are looked for.
+const maxRefs = 20
+
+// threadUIDs are the mails of this mailbox in the thread of uid: the ones
+// it names as earlier, and the ones that name any of those or it.
+func threadUIDs(c *imapclient.Client, uid imap.UID) ([]imap.UID, error) {
+	heads, err := mailHeads(c, uid)
+	if err != nil {
+		return nil, err
+	}
+	if len(heads) == 0 {
+		return nil, errMailGone
+	}
+	ids := slices.Clone(heads[0].refs)
+	if n := len(ids); n > maxRefs { // the first is the one every reply names
+		ids = append(ids[:1:1], ids[n-maxRefs+1:]...)
+	}
+	ids = slices.DeleteFunc(append(ids, heads[0].env.MessageID), func(id string) bool { return id == "" })
+	found := []imap.UID{uid}
+	for _, id := range ids {
+		has := func(field string) imap.SearchCriteria {
+			return imap.SearchCriteria{Header: []imap.SearchCriteriaHeaderField{{Key: field, Value: id}}}
+		}
+		res, err := c.UIDSearch(&imap.SearchCriteria{Or: [][2]imap.SearchCriteria{{has("Message-ID"),
+			{Or: [][2]imap.SearchCriteria{{has("References"), has("In-Reply-To")}}}}}}, nil).Wait()
+		if err != nil {
+			return nil, fmt.Errorf("search the thread: %w", err)
+		}
+		found = append(found, res.AllUIDs()...)
+	}
+	slices.Sort(found)
+	// A search matches parts of ids too: keep the mails that name a whole one.
+	if heads, err = mailHeads(c, slices.Compact(found)...); err != nil {
+		return nil, err
+	}
+	out := []imap.UID{uid}
+	for _, h := range heads {
+		linked := slices.ContainsFunc(slices.Concat(h.refs, h.env.InReplyTo, []string{h.env.MessageID}), func(id string) bool { return slices.Contains(ids, id) })
+		if linked && h.uid != uid {
+			out = append(out, h.uid)
+		}
+	}
+	return out, nil
 }
 
 // mailUID reads an item's Ref ("validity.uid"). When the mailbox's
@@ -407,6 +708,6 @@ var imapType = Type{
 			return nil, errors.New("fill in an app password, a token command or a Google client ID")
 		}
 		return IMAP{Addr: addr, Token: token, OAuth: oauth, StartTLS: port == "143", User: s.Str("username"), Password: s.Str("password"),
-			Mailbox: s.Str("mailbox"), Days: s.Int("days")}, nil
+			Mailbox: s.Str("mailbox"), Gmail: strings.EqualFold(host, googleIMAP), Days: s.Int("days")}, nil
 	},
 }

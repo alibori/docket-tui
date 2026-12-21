@@ -9,7 +9,7 @@ type keyMap struct {
 	Dismiss, Undo, Toggle, Settings, Help, Quit       key.Binding
 	Presets, NextTab, PrevTab, Draft, MarkRead        key.Binding
 	ExpandAll, PageUp, PageDown, Top, Bottom          key.Binding
-	Dismissed                                         key.Binding
+	Dismissed, Delete, Label                          key.Binding
 }
 
 func b(keys ...string) key.Binding { return key.NewBinding(key.WithKeys(keys...)) }
@@ -38,6 +38,8 @@ var keys = keyMap{
 	PrevTab:    b("shift+tab"),
 	Draft:      b("D"), // draft a reply to a mail, saved as a draft
 	MarkRead:   b("I"), // mark a mail read (Gmail's own shortcut)
+	Delete:     b("#"), // move a mail to the trash (Gmail's own shortcut)
+	Label:      b("L"), // label a mail's thread
 	ExpandAll:  b("e"), // mail popup: expand/collapse the older messages
 	PageUp:     b("pgup"),
 	PageDown:   b("pgdown"),

@@ -4,6 +4,7 @@
 package ui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -25,6 +26,7 @@ import (
 
 	"github.com/alibori/docket-tui/internal/config"
 	"github.com/alibori/docket-tui/internal/model"
+	"github.com/alibori/docket-tui/internal/proc"
 	"github.com/alibori/docket-tui/internal/refresh"
 	"github.com/alibori/docket-tui/internal/sources"
 	"github.com/alibori/docket-tui/internal/store"
@@ -82,7 +84,7 @@ type Model struct {
 	details  map[string]detailEntry // full views fetched on open, by item id; cleared on refresh
 	scroll   int                    // first line shown in the detail or help popup
 	detailID string                 // the item the detail popup shows
-	quitAsk  bool                   // q was pressed during a draft or mark-read run: the next q quits
+	quitAsk  bool                   // q was pressed during a draft or another mail action: the next q quits
 	tickGen  int                    // current refresh timers; ticks from older ones are ignored
 	tab      tabKind                // Agenda or a source
 	presetOn [tabCount][]bool       // which presets (filters.go) are on, per tab
@@ -107,10 +109,11 @@ type Model struct {
 	// footer. Not a mode: it opens over the list or the detail popup, and
 	// esc goes back to that.
 	replying *model.Item
+	labeling bool                     // the prompt asks for a label for replying's thread instead
 	reply    textinput.Model          // those instructions
 	drafting map[string]time.Time     // item ids a reply is being drafted for, since when
 	drafts   map[string]sources.Draft // replies drafted this session, by item id
-	marking  map[string]bool          // item ids being marked read in the mail service
+	acting   map[string]string        // item ids being changed in the mail service, and how: "marking read…"
 	expanded bool                     // mail popup: show every message in full
 
 	flash    string
@@ -150,13 +153,28 @@ type (
 		err error
 	}
 	draftMsg struct {
-		it  model.Item
-		d   sources.Draft
-		err error
+		it   model.Item
+		d    sources.Draft
+		none bool // the user wrote nothing
+		err  error
 	}
-	markedMsg struct {
-		it  model.Item
-		err error
+	// replyFileMsg: the file the user writes a reply in is ready to edit.
+	replyFileMsg struct {
+		it          model.Item
+		path, quote string // quote is what the file starts with
+		err         error
+	}
+	// replyWrittenMsg: the editor closed; err is how it failed, if it did.
+	replyWrittenMsg struct {
+		it          model.Item
+		path, quote string
+		err         error
+	}
+	// actedMsg: a change to a message at its source (m.act) ended.
+	actedMsg struct {
+		it         model.Item
+		done, fail string // what to say if it worked, and if not
+		err        error
 	}
 )
 
@@ -211,7 +229,6 @@ func New(opts Options) Model {
 	ti.Placeholder = "part of a title, status, source or mail"
 	ri := textinput.New()
 	ri.Prompt = ""
-	ri.Placeholder = "optional, e.g. accept and propose Tuesday 10:00"
 	ri.CharLimit = 500
 	srcs, err := opts.Sources(opts.Config)
 	if err != nil {
@@ -239,7 +256,7 @@ func New(opts Options) Model {
 		reply:    ri,
 		drafting: map[string]time.Time{},
 		drafts:   map[string]sources.Draft{},
-		marking:  map[string]bool{},
+		acting:   map[string]string{},
 		flash:    opts.Notice,
 		flashErr: opts.NoticeErr,
 	}
@@ -457,15 +474,19 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.load
 		}
 		return m, nil
-	case markedMsg:
-		delete(m.marking, msg.it.ID)
+	case actedMsg:
+		delete(m.acting, msg.it.ID)
 		if msg.err != nil {
-			slog.Warn("mark read", "id", msg.it.ID, "err", msg.err)
-			m.flash, m.flashErr = "Couldn't mark “"+msg.it.Title+"” as read: "+msg.err.Error(), true
+			slog.Warn("message action", "id", msg.it.ID, "err", msg.err)
+			m.flash, m.flashErr = msg.fail+": "+msg.err.Error(), true
 			return m, nil
 		}
-		m.flash, m.flashErr = "Marked “"+msg.it.Title+"” as read.", false
+		m.flash, m.flashErr = msg.done, false
 		return m, m.load
+	case replyFileMsg:
+		return m, m.editReply(msg)
+	case replyWrittenMsg:
+		return m, m.saveReply(msg)
 	case draftMsg:
 		delete(m.drafting, msg.it.ID)
 		if msg.err != nil {
@@ -473,8 +494,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.flash, m.flashErr = "Draft for “"+msg.it.Title+"” failed: "+msg.err.Error(), true
 			return m, nil
 		}
+		if msg.none {
+			m.flash, m.flashErr = "No reply written: nothing was saved.", false
+			return m, nil
+		}
 		m.drafts[msg.it.ID] = msg.d
-		m.flash, m.flashErr = "Draft saved for “"+msg.it.Title+"”, not sent. Read it in your mail before sending (o opens the thread).", false
+		m.flash, m.flashErr = "Draft saved for “"+msg.it.Title+"”, not sent. Read it in your mail before sending", false
+		if msg.it.URL != "" {
+			m.flash += " (o opens the thread)"
+		}
+		m.flash += "."
 		return m, nil
 	case dismissMsg:
 		m.flash, m.flashErr = "Dismissed “"+msg.title+"”. Press u to undo.", false
@@ -549,6 +578,9 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.replying != nil {
 		switch msg.String() {
 		case "enter":
+			if m.labeling {
+				return m, m.addLabel()
+			}
 			return m, m.sendDraft()
 		case "esc":
 			m.replying = nil
@@ -655,6 +687,10 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, m.startReply()
 		case key.Matches(msg, keys.MarkRead):
 			return m, m.markRead()
+		case key.Matches(msg, keys.Delete):
+			return m, m.deleteMail()
+		case key.Matches(msg, keys.Label):
+			return m, m.askLabel()
 		case key.Matches(msg, keys.ExpandAll):
 			m.expanded, m.scroll = !m.expanded, 0
 		}
@@ -715,6 +751,10 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, m.startReply()
 	case key.Matches(msg, keys.MarkRead):
 		return m, m.markRead()
+	case key.Matches(msg, keys.Delete):
+		return m, m.deleteMail()
+	case key.Matches(msg, keys.Label):
+		return m, m.askLabel()
 	case key.Matches(msg, keys.Refresh):
 		m.details = map[string]detailEntry{}
 		return m, m.refresh(false)
@@ -741,7 +781,7 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 // quit quits, unless a reply is being drafted or mail marked read: that
 // run would be stopped, so the first q asks for a second one.
 func (m Model) quit(armed bool) (tea.Model, tea.Cmd) {
-	if armed || len(m.drafting)+len(m.marking) == 0 {
+	if armed || len(m.drafting)+len(m.acting) == 0 {
 		return m, tea.Quit
 	}
 	m.quitAsk = true
@@ -1008,39 +1048,106 @@ func (m Model) sourceOf(it model.Item) sources.Source {
 	return in.Src
 }
 
-// markRead marks the selected mail read in the mail service, then drops it from the
-// list (the next check would anyway).
-func (m *Model) markRead() tea.Cmd {
+// actOn is the selected message if its source can do something with it now;
+// else the footer says why not. only and cannot are the ends of "Only
+// messages can be …" and "<source> …".
+func (m *Model) actOn(can bool, only, cannot string) (model.Item, bool) {
 	it, ok := m.selected()
-	a, can := sources.MailActorOf(m.sourceOf(it))
 	switch {
 	case !ok:
-		return nil
 	case it.Kind != model.KindMessage:
-		m.flash, m.flashErr = "Only messages can be marked as read.", false
-		return nil
+		m.flash, m.flashErr = "Only messages can be "+only+".", false
 	case !can:
-		m.flash, m.flashErr = m.label(it.Source)+" can't mark messages read.", false
-		return nil
+		m.flash, m.flashErr = m.label(it.Source)+" "+cannot+".", false
 	case it.Ref == "":
-		m.flash, m.flashErr = "This message has no thread to mark. Press R to check again, then retry.", true
-		return nil
-	case m.marking[it.ID]:
-		return nil
+		m.flash, m.flashErr = "docket doesn't know where this message is. Press R to check again, then retry.", true
+	case m.acting[it.ID] != "":
+	default:
+		return it, true
 	}
-	m.marking[it.ID] = true
-	m.flash, m.flashErr = "Marking “"+it.Title+"” as read…", false
+	return model.Item{}, false
+}
+
+// act changes it at its source in the background; doing, done and fail are
+// what to show during and after. drop takes it off the list if it worked
+// (the next check would anyway).
+func (m *Model) act(it model.Item, doing, done, fail string, drop bool, change func(context.Context) error) tea.Cmd {
+	m.acting[it.ID] = doing
 	st := m.opts.Store
 	return m.job(func(ctx context.Context) tea.Msg {
-		err := a.MarkRead(ctx, it.Ref)
-		if err == nil {
+		err := change(ctx)
+		if err == nil && drop {
 			err = st.Remove(it.ID)
 		}
-		return markedMsg{it: it, err: err}
+		return actedMsg{it: it, done: done, fail: fail, err: err}
 	})
 }
 
-// startReply asks for instructions for a reply to the selected message.
+// markRead marks the selected mail read in the mail service.
+func (m *Model) markRead() tea.Cmd {
+	sel, _ := m.selected()
+	a, can := sources.MailActorOf(m.sourceOf(sel))
+	it, ok := m.actOn(can, "marked as read", "can't mark messages read")
+	if !ok {
+		return nil
+	}
+	m.flash, m.flashErr = "Marking “"+it.Title+"” as read…", false
+	return m.act(it, "marking read…", "Marked “"+it.Title+"” as read.", "Couldn't mark “"+it.Title+"” as read", true,
+		func(ctx context.Context) error { return a.MarkRead(ctx, it.Ref) })
+}
+
+// deleteMail moves the selected mail to the trash. It asks nothing first:
+// the mail can be taken back from there.
+func (m *Model) deleteMail() tea.Cmd {
+	sel, _ := m.selected()
+	d, can := sources.DeleterOf(m.sourceOf(sel))
+	it, ok := m.actOn(can, "deleted", "can't delete messages")
+	if !ok {
+		return nil
+	}
+	m.flash, m.flashErr = "Deleting “"+it.Title+"”…", false
+	return m.act(it, "deleting…", "Moved “"+it.Title+"” to the trash. To undo, move it back in your mail.", "Couldn't delete “"+it.Title+"”", true,
+		func(ctx context.Context) error { return d.Delete(ctx, it.Ref) })
+}
+
+// ask opens the footer prompt about it, for a label or reply instructions.
+func (m *Model) ask(it model.Item, label bool) tea.Cmd {
+	m.replying, m.labeling = &it, label
+	m.reply.Placeholder = "optional, e.g. accept and propose Tuesday 10:00"
+	if label {
+		m.reply.Placeholder = "one you already have"
+	}
+	m.reply.SetValue("")
+	return m.reply.Focus()
+}
+
+// askLabel asks which label to put on the selected message's thread.
+func (m *Model) askLabel() tea.Cmd {
+	sel, _ := m.selected()
+	_, can := sources.LabelerOf(m.sourceOf(sel))
+	it, ok := m.actOn(can, "labelled", "has no labels")
+	if !ok {
+		return nil
+	}
+	return m.ask(it, true)
+}
+
+// addLabel puts the label being typed on the thread; an empty one cancels.
+func (m *Model) addLabel() tea.Cmd {
+	it, label := *m.replying, strings.TrimSpace(m.reply.Value())
+	l, _ := sources.LabelerOf(m.sourceOf(it)) // askLabel checked it
+	m.replying = nil
+	m.reply.Blur()
+	if label == "" || l == nil {
+		return nil
+	}
+	m.flash, m.flashErr = "Labelling “"+it.Title+"”…", false
+	return m.act(it, "labelling…", "Labelled “"+it.Title+"” as “"+label+"”.", "Couldn't label “"+it.Title+"”", false,
+		func(ctx context.Context) error { return l.Label(ctx, it.Ref, label) })
+}
+
+// startReply starts a reply to the selected message: in the user's editor if
+// they write it, else by asking for instructions.
 func (m *Model) startReply() tea.Cmd {
 	it, ok := m.selected()
 	_, can := sources.DrafterOf(m.sourceOf(it))
@@ -1057,11 +1164,94 @@ func (m *Model) startReply() tea.Cmd {
 	case busy:
 		m.flash, m.flashErr = "A reply to this message is already being drafted.", false
 	default:
-		m.replying = &it
-		m.reply.SetValue("")
-		return m.reply.Focus()
+		if q, ok := sources.QuoterOf(m.sourceOf(it)); ok {
+			return m.writeReply(it, q)
+		}
+		return m.ask(it, false)
 	}
 	return nil
+}
+
+// writeReply puts the message, quoted, in a file for the user's editor.
+func (m *Model) writeReply(it model.Item, q sources.Quoter) tea.Cmd {
+	m.drafting[it.ID] = time.Now()
+	m.flash, m.flashErr = "Opening your editor…", false
+	return m.job(func(ctx context.Context) tea.Msg {
+		quote, err := q.Quote(ctx, it.Ref)
+		if err != nil {
+			return replyFileMsg{it: it, err: err}
+		}
+		f, err := os.CreateTemp("", "docket-reply-*.txt") // mode 0600
+		if err != nil {
+			return replyFileMsg{it: it, err: err}
+		}
+		_, err = f.WriteString(quote)
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+		return replyFileMsg{it: it, path: f.Name(), quote: quote, err: err}
+	})
+}
+
+// editReply hands the terminal to the editor until the user closes it.
+func (m *Model) editReply(msg replyFileMsg) tea.Cmd {
+	var cmd *exec.Cmd
+	if msg.err == nil {
+		cmd, msg.err = editorCmd(msg.path)
+	}
+	if msg.err != nil {
+		if msg.path != "" {
+			_ = os.Remove(msg.path) // only the quote is in it
+		}
+		return func() tea.Msg { return draftMsg{it: msg.it, err: msg.err} }
+	}
+	return tea.ExecProcess(cmd, func(err error) tea.Msg {
+		return replyWrittenMsg{it: msg.it, path: msg.path, quote: msg.quote, err: err}
+	})
+}
+
+// editorCmd opens path in $VISUAL or $EDITOR, else vi, without a shell.
+func editorCmd(path string) (*exec.Cmd, error) {
+	env, program, args, err := proc.SplitCommandLine(cmp.Or(strings.TrimSpace(os.Getenv("VISUAL")), strings.TrimSpace(os.Getenv("EDITOR")), "vi"))
+	if err != nil {
+		return nil, fmt.Errorf("set $EDITOR to your editor: %w", err)
+	}
+	cmd := exec.Command(program, append(args, path)...)
+	cmd.Env = append(os.Environ(), env...)
+	return cmd, nil
+}
+
+// saveReply has the source save what the user wrote as a draft. The file
+// goes only once that worked, so a failure never loses the text.
+func (m *Model) saveReply(msg replyWrittenMsg) tea.Cmd {
+	d, can := sources.DrafterOf(m.sourceOf(msg.it))
+	m.flash, m.flashErr = "Saving your reply…", false
+	return m.job(func(ctx context.Context) tea.Msg {
+		kept := func(err error) tea.Msg {
+			return draftMsg{it: msg.it, err: fmt.Errorf("your text is in %s: %w", msg.path, err)}
+		}
+		if msg.err != nil {
+			return kept(fmt.Errorf("the editor failed: %w", msg.err))
+		}
+		text, err := os.ReadFile(msg.path)
+		if err != nil {
+			return kept(err)
+		}
+		written := strings.TrimSpace(string(text))
+		if written == "" || written == strings.TrimSpace(msg.quote) {
+			_ = os.Remove(msg.path)
+			return draftMsg{it: msg.it, none: true}
+		}
+		if !can { // removed from the settings since
+			return kept(errors.New("its source is gone"))
+		}
+		draft, err := d.Draft(ctx, msg.it.Ref, string(text))
+		if err != nil {
+			return kept(err)
+		}
+		_ = os.Remove(msg.path)
+		return draftMsg{it: msg.it, d: draft}
+	})
 }
 
 // sendDraft has the source draft the reply being typed, in the background.

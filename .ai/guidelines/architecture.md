@@ -26,7 +26,7 @@ config.toml + OS keyring ──► config.Instances ──► []sources.Instance
 | `cmd/docket`        | flags, log file, config/theme load, store open, `--print`, `--update`, quit wait |
 | `internal/proc`     | command lines and process groups                                      |
 | `internal/model`    | `Item`, kinds, stages, `Clean`/`CleanItem`, date helpers             |
-| `internal/sources`  | `Source`, `Detailer`, `Drafter`, `MailActor`, `SignIner`; the type registry; Jira, GitHub, IMAP, command, demo |
+| `internal/sources`  | `Source`, `Detailer`, `Drafter`, `MailActor`, `Quoter`, `Deleter`, `Labeler`, `SignIner`; the type registry; Jira, GitHub, IMAP, command, demo |
 | `internal/refresh`  | `Run`: fetch one source and store its snapshot                       |
 | `internal/store`    | SQLite cache: items, `dismissed`, `sync`, `prefs`                     |
 | `internal/config`   | `config.toml` load/save, secrets in keyring, themes, XDG dirs, profiles |
@@ -51,17 +51,18 @@ config.toml + OS keyring ──► config.Instances ──► []sources.Instance
   programs: run them through `m.job(...)` (counted in `Jobs`, uses
   the app context cancelled on quit) and return a `…Msg`.
 - **One screen owns keys at a time**: `uiMode`. The reply prompt
-  (`replying`) is the only overlay outside it.
+  (`replying`, also used for a label) is the only overlay outside it.
 - **A profile is a whole separate docket**, chosen once at startup
   (`config.UseProfile`): config and cache paths go through
   `config.ProfileDir`, secrets through the profile's own keyring service.
   The default profile keeps the paths without `profiles/`.
 - **Logs go to the file** (`slog`), never stdout: it would corrupt the TUI.
-- **docket never writes to sources**, except messages' `D` (one draft) and
-  `I` (mark one read), each only on its key. Command sources do so only
+- **docket never writes to sources**, except messages' `D` (one draft, never
+  sent), `I` (mark one read), `#` (one to the trash) and `L` (label a Gmail
+  thread), each only on its key; `#` and `L` are `imap` only. Command sources do so only
   through `draft_command` and `mark_read_command`, empty by default.
 - **Ask for capabilities with `sources.DetailerOf`/`DrafterOf`/
-  `MailActorOf`/`SignInerOf`**, not a type assertion: a command source has the
+  `MailActorOf`/`QuoterOf`/`DeleterOf`/`LabelerOf`/`SignInerOf`**, not a type assertion: a command source has the
   methods but maybe not the programs.
 - **Config problems don't stop docket**: a bad source is left out and named
   in the footer. Only invalid TOML stops startup.
