@@ -55,7 +55,7 @@ func newProgram(line string) (program, error) {
 	if line == "" {
 		return program{}, nil
 	}
-	env, path, args, err := proc.SplitCommandLine(line, true)
+	env, path, args, err := proc.SplitCommandLine(line)
 	if err != nil {
 		return program{}, err
 	}

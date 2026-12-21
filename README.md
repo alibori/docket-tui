@@ -30,9 +30,6 @@ Go 1.27+:
 CGO_ENABLED=0 go install github.com/alibori/docket-tui/cmd/docket@latest
 ```
 
-The downloads also hold `docket-claude-mail`, an optional
-[add-on](#mail-read-by-claude); docket doesn't need it.
-
 From a clone:
 
 ```sh
@@ -349,7 +346,7 @@ drafts is up to you.
 
 ### Mail with an AI
 
-For Claude there is a ready-made add-on, below. If another AI has a
+docket runs no AI itself. If yours has a
 command-line tool that can read your mail, a script around it can be a command
 source:
 
@@ -383,15 +380,6 @@ your script lets it do. At least:
 
 Check too that your plan's terms allow running the tool this way. An adapter
 for `examples/` that you have tried on a real mailbox is very welcome.
-
-### Mail read by Claude
-
-[`docket-claude-mail`](cmd/docket-claude-mail) is an add-on in this
-repository: a separate program that lists, reads, marks read and answers your
-mail by running your own `claude` CLI, with the protections above built in.
-docket itself contains nothing of it; you plug it in as a command source. Its
-[README](cmd/docket-claude-mail/README.md) says how, and what it does to stay
-safe.
 
 ## Keys
 
@@ -546,10 +534,10 @@ source still returns it) to bring back any one, and
   process list. The exit status decides whether a draft was saved; output
   docket can't read is only logged, since an error would invite a second
   draft.
-- **Other AIs through command sources**, not a layer over several AI tools
+- **AIs through command sources**, not a layer over several AI tools
   inside docket: what keeps a run safe (tool allowlists, hooks, sign-in
-  checks) differs in each tool and changes with its releases, so docket only
-  vouches for the one it locks down itself.
+  checks) differs in each tool and changes with its releases, so docket
+  vouches for none: that is up to the program you plug in.
 - **IMAP through `emersion/go-imap` v2**, a beta, because v1 has had no
   release since 2022; its test server also lets the tests run the real
   protocol. One short connection per action, nothing kept open. An item's id
@@ -598,10 +586,10 @@ source still returns it) to bring back any one, and
 - **The Inbox tab is an inbox**: every unread mail, not only action items,
   because reading mail in docket is the point. Mail that asks nothing of you
   stays out of the Agenda.
-- **No AI in docket itself.** Reading mail with Claude is an add-on
-  (`cmd/docket-claude-mail`) on the same command protocol anyone can use, so
-  the core favours no AI and its safety rules don't depend on one vendor's
-  program. It stays in this repository so both are tested together.
+- **No AI in docket itself.** An AI can read mail through a command source, the
+  protocol anyone can use, so docket favours none. It had an add-on that ran
+  the `claude` CLI, removed after 0.5: its safety checks depended on output
+  of that CLI that isn't a stable interface.
 - **An item's `ref` is apart from its `id`**: the id keys dismissals and must
   never change; what a program needs to find the item again may be something
   else, or missing.
@@ -653,8 +641,8 @@ source still returns it) to bring back any one, and
 - **Quitting stops background work.** Syncs share a context that is
   cancelled on quit, and docket waits up to 3 s for them. A program runs in
   its own process group, so whatever it started goes too. It gets SIGTERM
-  before SIGKILL, so that one which runs others in groups of their own (as
-  the Claude add-on does) can stop them; otherwise they would run on, up to
+  before SIGKILL, so that one which runs others in groups of their own can
+  stop them; otherwise they would run on, up to
   3 minutes, after docket had closed.
 
 ## Contributing and security

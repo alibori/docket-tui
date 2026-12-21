@@ -212,10 +212,10 @@ func TestOnDemandCommand(t *testing.T) {
 	}
 }
 
-// The type docket had up to 0.4 is named with where it went.
-func TestClaudeMailMoved(t *testing.T) {
+// The type docket had up to 0.4 is named with what to use instead.
+func TestClaudeMailGone(t *testing.T) {
 	cfg := Config{Sources: []Source{{Name: "mail", Type: "claude-mail", Values: sources.Settings{}}}}
-	if _, err := cfg.Instances(); err == nil || !strings.Contains(err.Error(), "docket-claude-mail") {
+	if _, err := cfg.Instances(); err == nil || !strings.Contains(err.Error(), "use an imap source") || strings.Contains(err.Error(), "docket-claude-mail") {
 		t.Errorf("err = %v", err)
 	}
 }

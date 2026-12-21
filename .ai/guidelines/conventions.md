@@ -26,8 +26,8 @@
 
 - Plain words, no internal names: "needs your reply", not `needs_reply`;
   "High", not `4`. Empty fields are left out.
-- Mail wording is provider-neutral ("mail", not "Gmail") except where the
-  Gmail connector really is meant.
+- Mail wording is provider-neutral ("mail", not "Gmail") except where
+  Gmail really is meant.
 - Red only for the active view and today (`accent`) and for failures and
   overdue dates (`error`).
 
@@ -42,7 +42,6 @@
 - UI: drive `ui.New(...)` with `tea.KeyPressMsg` on demo data
   (`syncDemo`, `sources.DemoInstances()`), assert on
   `ansi.Strip(m.View().Content)`. `TestKeysAndViews` covers every key.
-- Claude add-on: tests use a fake `claude` script; never call the real CLI.
 - Concurrency-sensitive code gets a test that fails under `-race`
   (`make test` runs with `-race`).
 - One focused test per behaviour change; no per-function suites.

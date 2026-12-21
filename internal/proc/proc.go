@@ -1,10 +1,9 @@
-// Package proc has what docket and its add-ons share to run programs:
+// Package proc has what docket needs to run programs:
 // reading a command line and stopping a whole process group.
 package proc
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"regexp"
 	"strings"
@@ -12,18 +11,11 @@ import (
 
 var envAssign = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
 
-// SplitCommand turns a command line into leading VAR=value assignments and
-// the program, like a shell alias: "CLAUDE_CONFIG_DIR=$HOME/.claude-alt claude".
-// $VARS and a leading ~ are expanded; quoting is not supported, and nothing
-// may follow the program.
-func SplitCommand(command string) (env []string, program string, err error) {
-	env, program, _, err = SplitCommandLine(command, false)
-	return env, program, err
-}
-
-// SplitCommandLine is SplitCommand, plus the arguments after the program
-// when withArgs (expanded the same way).
-func SplitCommandLine(command string, withArgs bool) (env []string, program string, args []string, err error) {
+// SplitCommandLine turns a command line into leading VAR=value assignments,
+// the program and its arguments, like a shell alias:
+// "GH_HOST=$MY_HOST ~/bin/list --all". $VARS and a leading ~ are expanded;
+// quoting is not supported.
+func SplitCommandLine(command string) (env []string, program string, args []string, err error) {
 	for _, f := range strings.Fields(command) {
 		switch {
 		case program == "" && envAssign.MatchString(f):
@@ -31,10 +23,8 @@ func SplitCommandLine(command string, withArgs bool) (env []string, program stri
 			env = append(env, k+"="+expandPath(v))
 		case program == "":
 			program = expandPath(f)
-		case withArgs:
-			args = append(args, expandPath(f))
 		default:
-			return nil, "", nil, fmt.Errorf("command %q: only NAME=value settings and one program are allowed, so remove %q", command, f)
+			args = append(args, expandPath(f))
 		}
 	}
 	if program == "" {

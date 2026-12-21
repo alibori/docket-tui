@@ -89,7 +89,7 @@ func (c Config) Instances() ([]sources.Instance, error) {
 func (s Source) Instance(typed map[string]string) (sources.Instance, error) {
 	t, ok := sources.TypeNamed(s.Type)
 	if s.Type == "claude-mail" { // built in up to 0.4
-		return sources.Instance{}, errors.New("claude-mail is now a separate program, docket-claude-mail: see the changelog")
+		return sources.Instance{}, errors.New("docket no longer reads mail with Claude: delete this source and use an imap source instead (see the changelog)")
 	}
 	if !ok {
 		return sources.Instance{}, fmt.Errorf("unknown type %q", s.Type)

@@ -21,7 +21,6 @@ gitignored: link them to these locally. For Claude Code:
 | ------------------- | ----------------------------------------------------- |
 | `add-source-type`   | adding a built-in source type (Linear, GitLab, …)      |
 | `change-tui`        | keys, views, tabs, filters, popups, wording, colours   |
-| `change-claude-run` | the `docket-claude-mail` add-on: prompts, tools, guard |
 | `ship-change`       | finishing any change: verify, document, hand off       |
 
 @.ai/guidelines/stack.md

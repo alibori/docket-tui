@@ -1,6 +1,6 @@
 # Architecture
 
-One static binary (`CGO_ENABLED=0`) plus an optional add-on, module `github.com/alibori/docket-tui`,
+One static binary (`CGO_ENABLED=0`), module `github.com/alibori/docket-tui`,
 Go 1.27. No server, no background service: work happens only while the TUI
 is open.
 
@@ -24,9 +24,7 @@ config.toml + OS keyring ──► config.Instances ──► []sources.Instance
 | Path                | Owns                                                                 |
 | ------------------- | -------------------------------------------------------------------- |
 | `cmd/docket`        | flags, log file, config/theme load, store open, `--print`, quit wait |
-| `cmd/docket-claude-mail` | the add-on's commands (`init`, `list`, `details`, `read`, `draft`), `--guard`, its settings file and log |
-| `internal/claudemail` | the locked-down `claude` run, its settings and tool checks. Only the add-on imports it |
-| `internal/proc`     | command lines and process groups, shared by both programs             |
+| `internal/proc`     | command lines and process groups                                      |
 | `internal/model`    | `Item`, kinds, stages, `Clean`/`CleanItem`, date helpers             |
 | `internal/sources`  | `Source`, `Detailer`, `Drafter`, `MailActor`, `SignIner`; the type registry; Jira, GitHub, IMAP, command, demo |
 | `internal/refresh`  | `Run`: fetch one source and store its snapshot                       |
@@ -36,9 +34,8 @@ config.toml + OS keyring ──► config.Instances ──► []sources.Instance
 
 ## Invariants: do not break
 
-- **docket knows no AI**: nothing in `cmd/docket` or the packages it imports
-  depends on `internal/claudemail`; the add-on speaks the public command
-  protocol only.
+- **docket knows no AI**: an AI plugs in as a command source, through the
+  public command protocol only.
 - **Item IDs** are `<source name>:<source's own id>`, set in `refresh.Run`,
   never by a source. Source names key items, sync state, dismissals and
   secrets, so they can't be renamed.

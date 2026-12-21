@@ -5,6 +5,12 @@ before 1.0, a minor version may change behaviour.
 
 ## Unreleased
 
+### Removed
+- **The `docket-claude-mail` add-on.** Mail sources that run it work only as
+  long as you keep the program from the 0.5.0 downloads, which gets no more
+  fixes. Instead, use an `imap` source (unread mail, without AI) or a command
+  source around the AI of your choice.
+
 ### Added
 - **Gmail with a browser sign-in** (experimental), for accounts without app passwords: fill
   in a Google client ID and secret of your own in the `imap` source, then
@@ -27,7 +33,7 @@ before 1.0, a minor version may change behaviour.
      writes.
   2. In `config.toml`, keep the source's name (it keeps what you dismissed)
      and replace its settings with the ones in the
-     [add-on's README](cmd/docket-claude-mail/README.md#set-up).
+     [add-on's README](https://github.com/alibori/docket-tui/blob/v0.5.0/cmd/docket-claude-mail/README.md#set-up).
 
 ### Added
 - **Profiles**: `docket --profile work` opens a separate docket with its own

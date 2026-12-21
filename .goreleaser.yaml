@@ -11,14 +11,6 @@ builds:
     ldflags: ["-s -w"]
     goos: [linux, darwin]
     goarch: [amd64, arm64]
-  - id: docket-claude-mail
-    main: ./cmd/docket-claude-mail
-    binary: docket-claude-mail
-    env: [CGO_ENABLED=0]
-    flags: [-trimpath]
-    ldflags: ["-s -w"]
-    goos: [linux, darwin]
-    goarch: [amd64, arm64]
 
 archives:
   - formats: [tar.gz]
