@@ -13,7 +13,8 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// schema is version 0 (PRAGMA user_version); upgrades has what came after.
+// schema is version 0 (PRAGMA user_version), and also version 2: docket 0.1
+// to 0.3 gave their caches that number. upgrades has what came after.
 const schema = `
 CREATE TABLE IF NOT EXISTS items (
 	id         TEXT PRIMARY KEY,
@@ -45,10 +46,15 @@ CREATE TABLE IF NOT EXISTS prefs ( -- small UI choices kept between runs
 	value TEXT NOT NULL
 );`
 
-// upgrades take the schema from version i to i+1, on new and old caches alike.
+// firstUpgrade is the version that upgrades start from.
+const firstUpgrade = 2
+
+// upgrades take the schema from version firstUpgrade+i to the next, on new and
+// old caches alike. The first two may find their work done: builds between
+// releases did it, but counted from 0.
 var upgrades = []string{
-	`ALTER TABLE dismissed ADD COLUMN until INTEGER NOT NULL DEFAULT 0`, // unix seconds; 0 = for good
-	`CREATE TABLE picks (id TEXT PRIMARY KEY, at INTEGER NOT NULL)`,     // what the user chose to work on; at in unix nanoseconds, as it orders them
+	`ALTER TABLE dismissed ADD COLUMN until INTEGER NOT NULL DEFAULT 0`,           // unix seconds; 0 = for good
+	`CREATE TABLE IF NOT EXISTS picks (id TEXT PRIMARY KEY, at INTEGER NOT NULL)`, // what the user chose to work on; at in unix nanoseconds, as it orders them
 }
 
 // Store is the cache: one SQLite connection.
@@ -87,8 +93,11 @@ func upgrade(db *sql.DB) error {
 	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
 		return err
 	}
-	for ; v < len(upgrades); v++ {
-		if _, err := tx.Exec(fmt.Sprintf(`%s; PRAGMA user_version = %d`, upgrades[v], v+1)); err != nil {
+	for v = max(v, firstUpgrade); v < firstUpgrade+len(upgrades); v++ {
+		if _, err := tx.Exec(upgrades[v-firstUpgrade]); err != nil && !strings.Contains(err.Error(), "duplicate column name") {
+			return err
+		}
+		if _, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, v+1)); err != nil {
 			return err
 		}
 	}

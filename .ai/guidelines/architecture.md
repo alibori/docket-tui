@@ -70,5 +70,5 @@ config.toml + OS keyring ──► config.Instances ──► []sources.Instance
   in the footer. Only invalid TOML stops startup.
 - **Single SQLite connection** (`SetMaxOpenConns(1)`), WAL, busy timeout.
   Schema changes: the schema in `store.go` is version 0 (`PRAGMA
-  user_version`); a change adds a step to `upgrades`, which `store.Open`
+  user_version`), or 2 in caches from docket 0.1 to 0.3; a change adds a step to `upgrades`, which `store.Open`
   runs when `user_version` is lower, then bumps it.

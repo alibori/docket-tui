@@ -168,31 +168,43 @@ func TestHiddenComesBack(t *testing.T) {
 	}
 }
 
-// A cache from before snoozing opens, and what was dismissed stays hidden.
+// A cache from before snoozing opens, and what was dismissed stays hidden:
+// one of docket 0.4 on (version 0), one that 0.1 to 0.3 made (version 2), and
+// one that builds between releases upgraded, also to version 2.
 func TestUpgrade(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "old.db")
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(schema + `; INSERT INTO dismissed (id, at) VALUES ('jira:A-1', 1)`); err != nil {
-		t.Fatal(err)
-	}
-	db.Close()
-	for range 2 { // the second time there is nothing to upgrade
-		s, err := Open(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var v int
-		if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != len(upgrades) {
-			t.Errorf("version = %d, %v; want %d", v, err, len(upgrades))
-		}
-		s.Replace("jira", []model.Item{{ID: "jira:A-1"}, {ID: "jira:A-2"}})
-		if d, err := s.DismissedItems(); err != nil || len(d) != 1 || !d[0].Until.IsZero() {
-			t.Errorf("dismissed = %+v, %v", d, err)
-		}
-		s.Close()
+	const between = `; ALTER TABLE dismissed ADD COLUMN until INTEGER NOT NULL DEFAULT 0; CREATE TABLE picks (id TEXT PRIMARY KEY, at INTEGER NOT NULL)`
+	for name, made := range map[string]string{"0.4": ``, "0.1": `; PRAGMA user_version = 2`, "between releases": between + `; PRAGMA user_version = 2`} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "old.db")
+			db, err := sql.Open("sqlite", path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.Exec(schema + made + `; INSERT INTO dismissed (id, at) VALUES ('jira:A-1', 1)`); err != nil {
+				t.Fatal(err)
+			}
+			db.Close()
+			for range 2 { // the second time there is nothing to upgrade
+				s, err := Open(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := s.Replace("jira", []model.Item{{ID: "jira:A-1"}, {ID: "jira:A-2"}}); err != nil {
+					t.Error(err)
+				}
+				if d, err := s.DismissedItems(); err != nil || len(d) != 1 || !d[0].Until.IsZero() {
+					t.Errorf("dismissed = %+v, %v", d, err)
+				}
+				if err := s.Pick("jira:A-2", time.Now()); err != nil {
+					t.Error(err)
+				}
+				var v int
+				if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != 4 {
+					t.Errorf("version = %d, %v; want 4", v, err)
+				}
+				s.Close()
+			}
+		})
 	}
 }
 
