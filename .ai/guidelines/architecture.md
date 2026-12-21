@@ -28,7 +28,7 @@ config.toml + OS keyring ──► config.Instances ──► []sources.Instance
 | `internal/model`    | `Item`, kinds, stages, `Clean`/`CleanItem`, date helpers             |
 | `internal/sources`  | `Source`, `Detailer`, `Drafter`, `MailActor`, `Quoter`, `Deleter`, `Labeler`, `SignIner`; the type registry; Jira, GitHub, IMAP, command, demo |
 | `internal/refresh`  | `Run`: fetch one source, store its snapshot, tell what is worth a notification                       |
-| `internal/store`    | SQLite cache: items, `dismissed`, `sync`, `prefs`                     |
+| `internal/store`    | SQLite cache: items, `dismissed` (and snoozed), `sync`, `prefs`                     |
 | `internal/config`   | `config.toml` load/save, secrets in keyring, themes, XDG dirs, profiles |
 | `internal/ui`       | Bubble Tea v2 model: `model.go` (state, Update, keys), `layout.go` (header, help, footer, status bar), `tabs.go`, `day/week/month.go`, `detail.go`, `filters.go`, `settings.go`, `notify.go` (desktop notifications), `styles.go` |
 
@@ -40,7 +40,9 @@ config.toml + OS keyring ──► config.Instances ──► []sources.Instance
   never by a source. Source names key items, sync state, dismissals and
   secrets, so they can't be renamed.
 - **Each sync replaces that source's items** (full snapshot). Sources ignore
-  `since`. A failed sync keeps the old items and records the error.
+  `since`. A failed sync keeps the old items and records the error. A
+  successful one also forgets the dismissals of items that left, or that now
+  need the user (`unhide` in `store.go`).
 - **Kinds decide tabs**, not sources: `issue` → Issues, `review`/`change` →
   Code, `message` → Inbox; Agenda shows all.
 - **The registry is the single list of source types**
@@ -68,5 +70,5 @@ config.toml + OS keyring ──► config.Instances ──► []sources.Instance
   in the footer. Only invalid TOML stops startup.
 - **Single SQLite connection** (`SetMaxOpenConns(1)`), WAL, busy timeout.
   Schema changes: the schema in `store.go` is version 0 (`PRAGMA
-  user_version`); a change adds an upgrade step in `store.Open` that runs
-  when `user_version` is lower, then bumps it.
+  user_version`); a change adds a step to `upgrades`, which `store.Open`
+  runs when `user_version` is lower, then bumps it.

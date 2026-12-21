@@ -1063,6 +1063,88 @@ func TestDismissedPopup(t *testing.T) {
 	}
 }
 
+// z hides an item until tomorrow and Z until next Monday, in the list and in
+// the details; U says until when, u undoes it, and midnight brings it back.
+func TestSnooze(t *testing.T) {
+	st, _ := store.Open(":memory:")
+	defer st.Close()
+	syncDemo(t, st)
+	var m tea.Model = New(Options{Store: st, Config: config.Config{},
+		Sources: func(config.Config) ([]sources.Instance, error) { return sources.DemoInstances(), nil }})
+	do := func(msg tea.Msg) {
+		t.Helper()
+		var cmd tea.Cmd
+		m, cmd = m.Update(msg)
+		for range 3 { // z → snoozed → load; not on to the peek's timer
+			if cmd == nil {
+				return
+			}
+			next := cmd()
+			if next == nil {
+				return
+			}
+			if _, ok := next.(tea.BatchMsg); ok {
+				return
+			}
+			m, cmd = m.Update(next)
+		}
+	}
+	key := func(s string) { t.Helper(); do(tea.KeyPressMsg{Text: s, Code: []rune(s)[0]}) }
+	expect := func(want ...string) {
+		t.Helper()
+		s := ansi.Strip(m.View().Content)
+		for _, w := range want {
+			if !strings.Contains(s, w) {
+				t.Fatalf("screen missing %q:\n%s", w, s)
+			}
+		}
+	}
+	const title = "Fix login redirect loop on Safari"
+	do(tea.WindowSizeMsg{Width: 100, Height: 30})
+	do(m.(Model).load())
+	tomorrow := model.StartOfDay(time.Now()).AddDate(0, 0, 1)
+	monday := model.StartOfWeek(time.Now()).AddDate(0, 0, 7)
+
+	expect(title, "z  snooze")
+	key("z")
+	expect("Snoozed “" + title + "” until " + tomorrow.Format("Mon 2 Jan"))
+	if items, _ := st.Items(); len(items) != 13 {
+		t.Fatalf("%d items after z, want 13", len(items))
+	}
+	key("u")
+	expect("Restored “" + title + "”")
+
+	do(tea.KeyPressMsg{Code: tea.KeyEnter})
+	key("Z")
+	if mm := m.(Model); mm.mode != modeDetail {
+		t.Fatal("Z closed the details")
+	}
+	do(tea.KeyPressMsg{Code: tea.KeyEscape})
+	key("U")
+	expect(title, "until "+monday.Format("Mon 2 Jan"))
+	do(tea.KeyPressMsg{Code: tea.KeyEscape})
+
+	// Past midnight the clock reads the cache again: a snooze may have ended.
+	if err := st.Undismiss(m.(Model).undo[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(m.(Model).items); n != 13 {
+		t.Fatalf("%d items before midnight, want 13", n)
+	}
+	_, cmd := m.Update(clockMsg(tomorrow.Add(time.Second)))
+	reloaded := false
+	if batch, ok := cmd().(tea.BatchMsg); ok {
+		for _, c := range batch {
+			if l, ok := c().(loadedMsg); ok {
+				reloaded = len(l.items) == 14
+			}
+		}
+	}
+	if !reloaded {
+		t.Error("midnight didn't bring the snoozed item back")
+	}
+}
+
 // Error text from outside (a Jira message, a program's stderr) reaches the
 // screen without its terminal escapes.
 func TestErrorTextCleaned(t *testing.T) {

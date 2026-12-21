@@ -271,7 +271,7 @@ func (m Model) detailHints() []string {
 	} else {
 		hints = append(hints, m.hint("x", "dismiss"))
 	}
-	hints = append(hints, m.hint("← →", "previous/next"))
+	hints = append(hints, m.hint("z", "snooze"), m.hint("← →", "previous/next"))
 	if n := len(m.detailContent(m.detailWidth())); n > m.popupPage() {
 		hints = append(hints, m.scrollHint(n))
 	}

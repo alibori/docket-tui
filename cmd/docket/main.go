@@ -34,7 +34,7 @@ func run() error {
 	demo := flag.Bool("demo", false, "show made-up items from an in-memory cache")
 	printOnly := flag.Bool("print", false, "refresh the sources, print the items and exit (no TUI)")
 	withAll := flag.Bool("all", false, "with --print: also run on-demand sources (slow or costly ones, like mail)")
-	resetDismissed := flag.Bool("reset-dismissed", false, "show every item hidden with x again, then exit")
+	resetDismissed := flag.Bool("reset-dismissed", false, "show every item hidden with x, z or Z again, then exit")
 	profile := flag.String("profile", "", "open a separate docket `name`, e.g. work: its own sources, tokens and cache")
 	create := flag.Bool("create", false, "with --profile: make that profile")
 	showVersion := flag.Bool("version", false, "print the version and exit")
@@ -122,7 +122,7 @@ func run() error {
 	if *resetDismissed {
 		n, err := st.ResetDismissed()
 		if err == nil {
-			fmt.Printf("restored %d dismissed items\n", n)
+			fmt.Printf("restored %d hidden items\n", n)
 		}
 		return err
 	}

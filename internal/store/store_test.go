@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -70,6 +71,127 @@ func TestDismiss(t *testing.T) {
 	}
 	if n, err := s.ResetDismissed(); n != 2 || err != nil {
 		t.Fatalf("reset = %d %v", n, err)
+	}
+}
+
+// A snoozed item is hidden until its time, then back without a sync.
+func TestSnooze(t *testing.T) {
+	s, _ := Open(":memory:")
+	defer s.Close()
+	now := time.Now()
+	later := now.Add(time.Hour).Truncate(time.Second)
+	s.Replace("jira", []model.Item{{ID: "jira:A-1"}, {ID: "jira:A-2"}})
+	s.Snooze("jira:A-1", now, later)
+	s.Snooze("jira:A-2", now, now.Add(-time.Minute)) // its time has come
+	if items, _ := s.Items(); len(items) != 1 || items[0].ID != "jira:A-2" {
+		t.Fatalf("items = %+v", items)
+	}
+	if d, err := s.DismissedItems(); err != nil || len(d) != 1 || d[0].ID != "jira:A-1" || !d[0].Until.Equal(later) {
+		t.Fatalf("hidden = %+v, %v", d, err)
+	}
+	s.Dismiss("jira:A-1", now) // for good now
+	if d, _ := s.DismissedItems(); len(d) != 1 || !d[0].Until.IsZero() {
+		t.Fatalf("dismissed after a snooze = %+v", d)
+	}
+}
+
+// A hidden item comes back once its source dropped it and lists it again, or
+// when it starts to need the user; other changes leave it hidden.
+func TestHiddenComesBack(t *testing.T) {
+	change := func(id string, prio int) model.Item {
+		return model.Item{ID: id, Kind: model.KindChange, Priority: prio}
+	}
+	review := model.Item{ID: "gh:1", Kind: model.KindReview}
+	for name, c := range map[string]struct {
+		was   model.Item
+		syncs [][]model.Item
+		back  bool
+	}{
+		"unchanged":         {review, [][]model.Item{{review}}, false},
+		"left and returned": {review, [][]model.Item{nil, {review}}, true},
+		"starts to need me": {change("gh:1", 1), [][]model.Item{{change("gh:1", 3)}}, true},
+		"still needs me":    {change("gh:1", 3), [][]model.Item{{change("gh:1", 3)}}, false},
+		"other change":      {change("gh:1", 1), [][]model.Item{{change("gh:1", 2)}}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := Open(":memory:")
+			defer s.Close()
+			s.Replace("gh", []model.Item{c.was})
+			s.Dismiss("gh:1", time.Now())
+			s.Replace("jira", nil) // another source's sync changes nothing here
+			for _, items := range c.syncs {
+				if err := s.Replace("gh", items); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if items, _ := s.Items(); (len(items) == 1) != c.back {
+				t.Errorf("items = %+v, want back: %v", items, c.back)
+			}
+		})
+	}
+}
+
+// A cache from before snoozing opens, and what was dismissed stays hidden.
+func TestUpgrade(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(schema + `; INSERT INTO dismissed (id, at) VALUES ('jira:A-1', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	for range 2 { // the second time there is nothing to upgrade
+		s, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var v int
+		if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != 1 {
+			t.Errorf("version = %d, %v; want 1", v, err)
+		}
+		s.Replace("jira", []model.Item{{ID: "jira:A-1"}, {ID: "jira:A-2"}})
+		if d, err := s.DismissedItems(); err != nil || len(d) != 1 || !d[0].Until.IsZero() {
+			t.Errorf("dismissed = %+v, %v", d, err)
+		}
+		s.Close()
+	}
+}
+
+// Two dockets on one cache (one may be --print) wait for each other, both to
+// upgrade it and to write to it.
+func TestTwoOpen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	db, err := sql.Open("sqlite", path+"?_pragma=journal_mode(WAL)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(schema); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	errs := make(chan error)
+	for range 2 {
+		go func() {
+			s, err := Open(path)
+			if err != nil {
+				errs <- err
+				return
+			}
+			defer s.Close()
+			for range 200 {
+				if err = s.Replace("jira", []model.Item{{ID: "jira:A-1"}}); err != nil {
+					break
+				}
+			}
+			errs <- err
+		}()
+	}
+	for range 2 {
+		if err := <-errs; err != nil {
+			t.Error(err)
+		}
 	}
 }
 

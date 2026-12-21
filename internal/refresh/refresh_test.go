@@ -89,8 +89,15 @@ func TestRunNotify(t *testing.T) {
 	if err := st.Dismiss("s:review", time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	run(nil)
 	if got := run(nil, review); got != "" {
-		t.Errorf("dismissed item came back: %q", got)
+		t.Errorf("dismissed item: %q", got)
+	}
+	run(errors.New("offline"))
+	if got := run(nil, review); got != "" {
+		t.Errorf("dismissed item after a failed sync: %q", got)
+	}
+	run(nil) // reviewed
+	if got := run(nil, review); got != "s:review" {
+		t.Errorf("review asked for again: %q", got)
 	}
 }

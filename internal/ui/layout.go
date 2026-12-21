@@ -248,12 +248,13 @@ func (m Model) helpLines() []string {
 			row("enter", "details (Month: open that day)"),
 			row("o", "open in the browser"),
 			row("x", "dismiss, or mark mail done (here only)"),
+			row("z Z", "snooze until tomorrow / next Monday"),
 			row("D", "mail: draft a reply (never sends)"),
 			row("I", "mail: mark as read"),
 			row("L", "mail: label the thread (Gmail)"),
 			row("#", "mail: move to the trash"),
-			row("u", "undo the last dismiss"),
-			row("U", "dismissed items, to bring back")),
+			row("u", "undo the last dismiss or snooze"),
+			row("U", "dismissed and snoozed items, to bring back")),
 		group("In the details",
 			row("← →", "previous / next item"),
 			row("↑ ↓ space", "scroll"),
@@ -298,7 +299,7 @@ func (m Model) helpView(h int) string {
 	return lipgloss.Place(m.w, h, lipgloss.Center, lipgloss.Center, m.st.box.Render(strings.Join(shown, "\n")))
 }
 
-// goneView is the U popup: the dismissed items, to bring one back.
+// goneView is the U popup: the dismissed and snoozed items, to bring one back.
 func (m Model) goneView(h int) string {
 	w := min(m.w-10, 90)
 	lines := []string{m.st.title.Render(fmt.Sprintf("Dismissed · %d", len(m.gone))),
@@ -308,11 +309,16 @@ func (m Model) goneView(h int) string {
 	}
 	var rows []string
 	for i, it := range m.gone {
+		until := ""
+		if !it.Until.IsZero() {
+			until = " until " + it.Until.Format("Mon 2 Jan")
+		}
+		title := fit(it.Title, w-13-lipgloss.Width(until))
 		label := m.st.src(it.Source).Render(fit(m.label(it.Source), 9))
 		if i == m.goneSel {
-			rows = append(rows, m.st.bar.Render("▌")+m.st.marker(it)+" "+label+m.st.selected.Render(fit(it.Title, w-13)))
+			rows = append(rows, m.st.bar.Render("▌")+m.st.marker(it.Item)+" "+label+m.st.selected.Render(title)+m.st.muted.Render(until))
 		} else {
-			rows = append(rows, " "+m.st.marker(it)+" "+label+m.st.text.Render(fit(it.Title, w-13)))
+			rows = append(rows, " "+m.st.marker(it.Item)+" "+label+m.st.text.Render(title)+m.st.muted.Render(until))
 		}
 	}
 	lines = append(lines, window(rows, m.goneSel, m.popupPage()-len(lines))...)
@@ -483,7 +489,7 @@ func (m Model) mainHints() []string {
 		if ok && it.Kind == model.KindMessage {
 			done = "done"
 		}
-		hints = append(hints, m.hint("enter", "details"), m.hint("o", "browser"), m.hint("x", done))
+		hints = append(hints, m.hint("enter", "details"), m.hint("o", "browser"), m.hint("x", done), m.hint("z", "snooze"))
 		if ok && it.Kind == model.KindMessage {
 			hints = append(hints, m.messageHints(it)...)
 		}

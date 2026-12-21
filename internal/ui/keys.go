@@ -9,7 +9,7 @@ type keyMap struct {
 	Dismiss, Undo, Toggle, Settings, Help, Quit       key.Binding
 	Presets, NextTab, PrevTab, Draft, MarkRead        key.Binding
 	ExpandAll, PageUp, PageDown, Top, Bottom          key.Binding
-	Dismissed, Delete, Label                          key.Binding
+	Dismissed, Delete, Label, Snooze, SnoozeWeek      key.Binding
 }
 
 func b(keys ...string) key.Binding { return key.NewBinding(key.WithKeys(keys...)) }
@@ -27,8 +27,10 @@ var keys = keyMap{
 	Close:      b("esc"),
 	Browser:    b("o"),
 	Dismiss:    b("x"),
+	Snooze:     b("z"), // hide until tomorrow
+	SnoozeWeek: b("Z"), // hide until next Monday
 	Undo:       b("u"),
-	Dismissed:  b("U"), // the dismissed items, to bring one back
+	Dismissed:  b("U"), // the dismissed and snoozed items, to bring one back
 	Refresh:    b("r"),
 	RefreshAll: b("R"),
 	Filter:     b("/"),

@@ -52,7 +52,7 @@ Command-line flags:
 | `--demo`            | made-up items, in-memory cache (your real cache untouched) |
 | `--print`           | refresh the sources (not on-demand ones), print the items, exit (no TUI) |
 | `--print --all`     | the same, plus on-demand sources (slow or costly ones, like mail)    |
-| `--reset-dismissed` | show every item you hid with `x` again                    |
+| `--reset-dismissed` | show every item you hid with `x`, `z` or `Z` again        |
 | `--profile <name>`  | open a separate docket, see [Profiles](#profiles)         |
 | `--profile <name> --create` | make that profile and open it                     |
 | `--version`         | print the version                                         |
@@ -160,7 +160,7 @@ above the sources:
 
 They come only while docket is open, when a source refreshes (see
 `interval_minutes`) and docket isn't in front; a terminal that doesn't report
-that gets them always. A source's first refresh and dismissed items
+that gets them always. A source's first refresh and hidden items
 never notify. Notifications show titles and mail subjects, perhaps on your
 lock screen too.
 
@@ -443,8 +443,9 @@ for `examples/` that you have tried on a real mailbox is very welcome.
 | `↑ ↓` `space`  | in the details or help: scroll                   |
 | `esc`          | close details / help, clear the search           |
 | `o`            | open the item URL in the browser (`$BROWSER` if set, else `xdg-open` / `open`) |
-| `x` / `u`      | dismiss (messages: mark done) / undo the last one |
-| `U`            | dismissed items: `enter` brings one back          |
+| `x` / `u`      | dismiss (messages: mark done) / undo the last dismiss or snooze |
+| `z` / `Z`      | snooze: hide until tomorrow / next Monday        |
+| `U`            | dismissed and snoozed items: `enter` brings one back |
 | `D`            | message: draft a reply (saved as a draft, never sent), if its source can; for IMAP mail you write it in your editor |
 | `I`            | message: mark as read at the source, if it can   |
 | `L`            | Gmail over IMAP: label the thread                |
@@ -458,16 +459,25 @@ for `examples/` that you have tried on a real mailbox is very welcome.
 | `q`            | quit (asks again while a reply is drafted or mail is being changed) |
 
 The footer always lists the keys of what is on screen, as many as fit;
-`?` lists them all. In the details, `x`, `I` and `← →` keep the popup open
+`?` lists them all. In the details, `x`, `z`, `I` and `← →` keep the popup open
 on the next item, so you can go through a list without leaving it; a
 mail's thread only loads when you press `enter` there, since reading it
 with an on-demand source takes a slow run, and `esc` while it loads stops that run.
 
 Dismissing (`x`) only hides the item in docket: its source is not
 touched. It stays hidden across syncs and restarts; `u` brings back the last
-ones you dismissed this session, `U` lists every dismissed item (while its
+ones you hid this session, `U` lists every hidden item (while its
 source still returns it) to bring back any one, and
 `docket --reset-dismissed` brings back all.
+
+Snoozing hides an item the same way, but only until tomorrow (`z`) or next
+Monday (`Z`); `U` says until when.
+
+A hidden item also comes back by itself when it asks for you again: it
+starts to need you (the checks of your pull request now fail), or its source
+stopped listing it and lists it again (you reviewed, and your review is
+requested once more). docket has to see it gone for that: if both happen
+between two refreshes, or while docket is closed, it stays hidden.
 
 ## Troubleshooting
 
@@ -521,7 +531,15 @@ source still returns it) to bring back any one, and
   there besides `terminal` because multiplexers may not pass a terminal's
   notifications on.
 - **Dismissals** are a separate `dismissed` table that `Items()` filters out,
-  so they survive the replace-on-sync above and apply to any source.
+  so they survive the replace-on-sync above and apply to any source. A snooze
+  is a dismissal with an end, so it needs no timer: `Items()` stops filtering
+  it out, and docket reads the cache again at midnight. It ends quietly, with
+  no notification.
+- **A hidden item comes back when it asks for you again**, since an id lives
+  on: a dismissed review would otherwise hide every later request for the same
+  pull request. A successful sync without the item forgets its dismissal, and
+  so does one where it needs you and didn't before. Any update of an item
+  would be too much: a comment is no reason to bring back what you put away.
 - **Day view of today** shows Overdue, Due today and No due date (and moves
   on to the new day at midnight if docket is left open). Any other
   day shows only what is due that day, so the other two are not repeated

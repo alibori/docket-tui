@@ -80,7 +80,7 @@ type Model struct {
 	srcs     []sources.Instance
 	mode     uiMode
 	settings *settingsForm          // the form while mode is modeSettings, else nil
-	undo     []model.Item           // dismissed this session, newest last
+	undo     []model.Item           // dismissed or snoozed this session, newest last
 	details  map[string]detailEntry // full views fetched on open, by item id; cleared on refresh
 	scroll   int                    // first line shown in the detail or help popup
 	detailID string                 // the item the detail popup shows
@@ -92,7 +92,7 @@ type Model struct {
 	focused  bool                   // the terminal said the user is looking at docket; false if it never says
 	imgProto tea.ImageProtocol      // how the terminal draws pictures (Auto until it answers)
 	pickSel  int                    // selected row in the f popup
-	gone     []model.Item           // the U popup's dismissed items, last dismissed first
+	gone     []store.Hidden         // the U popup's dismissed items, last dismissed first
 	goneSel  int                    // selected row in the U popup
 	st       styles
 	items    []model.Item
@@ -148,6 +148,7 @@ type (
 		title string
 		undo  bool
 		mail  bool
+		until time.Time // snoozed until then; zero = dismissed
 	}
 	detailsMsg struct {
 		id  string
@@ -203,7 +204,7 @@ type (
 	// goneMsg carries the dismissed items for the U popup, after restored
 	// (a title) was brought back, if any.
 	goneMsg struct {
-		items    []model.Item
+		items    []store.Hidden
 		err      error
 		restored string
 	}
@@ -454,8 +455,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Batch(m.refreshOne(in), m.tick(in))
 	case clockMsg:
+		old := m.now
 		m.setNow(time.Time(msg))
 		m.expireFlash()
+		if !model.SameDay(old, m.now) { // snoozes end at midnight
+			return m, tea.Batch(clock(), m.load)
+		}
 		return m, clock()
 	case flashMsg:
 		m.flash, m.flashErr = string(msg), true
@@ -518,6 +523,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.flash, m.flashErr = "Dismissed “"+msg.title+"”. Press u to undo.", false
 		if msg.mail {
 			m.flash = "Marked “" + msg.title + "” as done. Press u to undo."
+		}
+		if !msg.until.IsZero() {
+			m.flash = "Snoozed “" + msg.title + "” until " + msg.until.Format("Mon 2 Jan") + ". Press u to undo."
 		}
 		if msg.undo {
 			m.flash = "Restored “" + msg.title + "”."
@@ -710,7 +718,9 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		case key.Matches(msg, keys.Browser):
 			return m, m.openSelected()
 		case key.Matches(msg, keys.Dismiss):
-			return m, m.dismiss()
+			return m, m.dismiss(time.Time{})
+		case key.Matches(msg, keys.Snooze, keys.SnoozeWeek):
+			return m, m.dismiss(m.snoozeEnd(msg))
 		case key.Matches(msg, keys.Draft):
 			return m, m.startReply()
 		case key.Matches(msg, keys.MarkRead):
@@ -769,7 +779,9 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case key.Matches(msg, keys.Browser):
 		return m, m.openSelected()
 	case key.Matches(msg, keys.Dismiss):
-		return m, m.dismiss()
+		return m, m.dismiss(time.Time{})
+	case key.Matches(msg, keys.Snooze, keys.SnoozeWeek):
+		return m, m.dismiss(m.snoozeEnd(msg))
 	case key.Matches(msg, keys.Undo):
 		return m, m.undoDismiss()
 	case key.Matches(msg, keys.Dismissed):
@@ -1296,8 +1308,18 @@ func (m *Model) sendDraft() tea.Cmd {
 	})
 }
 
-// dismiss hides the selected item locally; nothing changes upstream.
-func (m *Model) dismiss() tea.Cmd {
+// snoozeEnd is when an item snoozed with msg's key comes back: at the start
+// of tomorrow, or of next Monday.
+func (m Model) snoozeEnd(msg tea.KeyPressMsg) time.Time {
+	if key.Matches(msg, keys.SnoozeWeek) {
+		return model.StartOfWeek(m.now).AddDate(0, 0, 7)
+	}
+	return model.StartOfDay(m.now).AddDate(0, 0, 1)
+}
+
+// dismiss hides the selected item locally, for good or, if until is set,
+// until then; nothing changes upstream.
+func (m *Model) dismiss(until time.Time) tea.Cmd {
 	it, ok := m.selected()
 	if !ok {
 		return nil
@@ -1306,10 +1328,16 @@ func (m *Model) dismiss() tea.Cmd {
 	st := m.opts.Store
 	// A job: x then q at once must still save the dismissal before the cache closes.
 	return m.job(func(context.Context) tea.Msg {
-		if err := st.Dismiss(it.ID, time.Now()); err != nil {
-			return flashMsg("dismiss failed: " + err.Error())
+		var err error
+		if until.IsZero() {
+			err = st.Dismiss(it.ID, time.Now())
+		} else {
+			err = st.Snooze(it.ID, time.Now(), until)
 		}
-		return dismissMsg{title: it.Title, mail: it.Kind == model.KindMessage}
+		if err != nil {
+			return flashMsg("Couldn't hide “" + it.Title + "”: " + err.Error())
+		}
+		return dismissMsg{title: it.Title, mail: it.Kind == model.KindMessage, until: until}
 	})
 }
 

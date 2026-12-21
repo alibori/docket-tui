@@ -16,6 +16,8 @@ before 1.0, a minor version may change behaviour.
   their new `interval_minutes` to 0 for only at start and on `r`, as before.
 
 ### Added
+- **Snooze**: `z` hides an item until tomorrow, `Z` until next Monday. `U`
+  lists them with the dismissed ones.
 - **Desktop notifications** for new mail and what newly needs you: press `s`, then
   `→`, to turn them on and test them. Off by default.
 - **`docket --update`** replaces docket with the latest release.
@@ -24,6 +26,8 @@ before 1.0, a minor version may change behaviour.
   press `o` in the list of sources. See the README.
 
 ### Fixed
+- A dismissed item comes back when it asks for you again: a review requested
+  once more, or your pull request whose checks now fail. It stayed hidden for good.
 - Notices in the footer, like "Settings saved.", go away after 10 seconds, so
   the keys show again. Failures stay until you press a key.
 - A source deleted while it was syncing no longer comes back.

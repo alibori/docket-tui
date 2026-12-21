@@ -4,6 +4,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+// schema is version 0 (PRAGMA user_version); upgrades has what came after.
 const schema = `
 CREATE TABLE IF NOT EXISTS items (
 	id         TEXT PRIMARY KEY,
@@ -43,12 +45,19 @@ CREATE TABLE IF NOT EXISTS prefs ( -- small UI choices kept between runs
 	value TEXT NOT NULL
 );`
 
+// upgrades take the schema from version i to i+1, on new and old caches alike.
+var upgrades = []string{
+	`ALTER TABLE dismissed ADD COLUMN until INTEGER NOT NULL DEFAULT 0`, // unix seconds; 0 = for good
+}
+
 // Store is the cache: one SQLite connection.
 type Store struct{ db *sql.DB }
 
 // Open opens (creating if needed) the database at path; ":memory:" works too.
 func Open(path string) (*Store, error) {
-	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
+	// immediate: a transaction that reads and then writes waits for another
+	// docket on this cache at its start, rather than failing at the write.
+	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_txlock=immediate")
 	if err != nil {
 		return nil, err
 	}
@@ -59,23 +68,77 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	if err := upgrade(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("upgrade cache %s: %w", path, err)
+	}
 	return &Store{db}, nil
+}
+
+// upgrade runs the upgrades db hasn't had yet, in one transaction.
+func upgrade(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var v int
+	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
+		return err
+	}
+	for ; v < len(upgrades); v++ {
+		if _, err := tx.Exec(fmt.Sprintf(`%s; PRAGMA user_version = %d`, upgrades[v], v+1)); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // Close closes the database.
 func (s *Store) Close() error { return s.db.Close() }
 
-// Items are the cached items, without the dismissed ones.
+// hidden are the dismissals that hold now: a snooze ends by itself.
+const hidden = `(SELECT id, at, until FROM dismissed WHERE until = 0 OR until > unixepoch())`
+
+// Items are the cached items, without the dismissed and snoozed ones.
 func (s *Store) Items() ([]model.Item, error) {
 	return s.items(`SELECT id, source, kind, title, status, priority, due, updated_at, url, inferred, detail, stage, ref
-		FROM items WHERE id NOT IN (SELECT id FROM dismissed)`)
+		FROM items WHERE id NOT IN (SELECT id FROM ` + hidden + `)`)
 }
 
-// DismissedItems are the cached items hidden with Dismiss, last dismissed
-// first. Ones their source no longer returns are gone from the cache.
-func (s *Store) DismissedItems() ([]model.Item, error) {
-	return s.items(`SELECT i.id, source, kind, title, status, priority, due, updated_at, url, inferred, detail, stage, ref
-		FROM items i JOIN dismissed d ON d.id = i.id ORDER BY d.at DESC, i.title`)
+// Hidden is a dismissed or snoozed item.
+type Hidden struct {
+	model.Item
+	Until time.Time // when a snoozed one comes back; zero = dismissed
+}
+
+// DismissedItems are the cached items hidden with Dismiss or Snooze, last
+// hidden first. Ones their source no longer returns are gone from the cache.
+func (s *Store) DismissedItems() ([]Hidden, error) {
+	items, err := s.items(`SELECT i.id, source, kind, title, status, priority, due, updated_at, url, inferred, detail, stage, ref
+		FROM items i JOIN ` + hidden + ` d ON d.id = i.id ORDER BY d.at DESC, i.title`)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.Query(`SELECT id, until FROM dismissed WHERE until > 0`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	until := map[string]time.Time{}
+	for rows.Next() {
+		var id string
+		var at int64
+		if err := rows.Scan(&id, &at); err != nil {
+			return nil, err
+		}
+		until[id] = time.Unix(at, 0)
+	}
+	out := make([]Hidden, len(items))
+	for i, it := range items {
+		out[i] = Hidden{Item: it, Until: until[it.ID]}
+	}
+	return out, rows.Err()
 }
 
 func (s *Store) items(query string) ([]model.Item, error) {
@@ -102,13 +165,17 @@ func (s *Store) items(query string) ([]model.Item, error) {
 	return items, rows.Err()
 }
 
-// Replace swaps all items of fetcher for items, atomically.
+// Replace swaps all items of fetcher for items, atomically, and brings back
+// the hidden ones that ask for attention again (see unhide).
 func (s *Store) Replace(fetcher string, items []model.Item) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if err := unhide(tx, fetcher, items); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(`DELETE FROM items WHERE fetcher = ?`, fetcher); err != nil {
 		return err
 	}
@@ -116,6 +183,42 @@ func (s *Store) Replace(fetcher string, items []model.Item) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+// unhide forgets the dismissals and snoozes of fetcher's items that are not
+// in items, so one its source lists again later shows (a review asked for a
+// second time), and of those that need the user now and didn't before.
+func unhide(tx *sql.Tx, fetcher string, items []model.Item) error {
+	now := map[string]model.Item{}
+	for _, it := range items {
+		now[it.ID] = it
+	}
+	rows, err := tx.Query(`SELECT d.id, COALESCE(i.kind, ''), COALESCE(i.status, ''), COALESCE(i.priority, 0)
+		FROM dismissed d LEFT JOIN items i ON i.id = d.id
+		WHERE substr(d.id, 1, instr(d.id, ':') - 1) = ?`, fetcher) // ids are "<source>:…"
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var back []string
+	for rows.Next() {
+		var was model.Item
+		if err := rows.Scan(&was.ID, &was.Kind, &was.Status, &was.Priority); err != nil {
+			return err
+		}
+		if it, ok := now[was.ID]; !ok || it.NeedsMe() && !was.NeedsMe() {
+			back = append(back, was.ID)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, id := range back {
+		if _, err := tx.Exec(`DELETE FROM dismissed WHERE id = ?`, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func insert(tx *sql.Tx, fetcher string, items []model.Item) error {
@@ -170,13 +273,23 @@ func (s *Store) Remove(id string) error {
 	return err
 }
 
-// Dismiss hides an item from Items, across syncs, until Undismiss.
+// Dismiss hides an item from Items, across syncs, until Undismiss or until it
+// asks for attention again (see unhide).
 func (s *Store) Dismiss(id string, at time.Time) error {
-	_, err := s.db.Exec(`INSERT OR REPLACE INTO dismissed (id, at) VALUES (?, ?)`, id, at.Unix())
+	return s.hide(id, at, 0)
+}
+
+// Snooze is Dismiss, but at until the item comes back by itself.
+func (s *Store) Snooze(id string, at, until time.Time) error {
+	return s.hide(id, at, until.Unix())
+}
+
+func (s *Store) hide(id string, at time.Time, until int64) error {
+	_, err := s.db.Exec(`INSERT OR REPLACE INTO dismissed (id, at, until) VALUES (?, ?, ?)`, id, at.Unix(), until)
 	return err
 }
 
-// Undismiss shows a dismissed item again.
+// Undismiss shows a dismissed or snoozed item again.
 func (s *Store) Undismiss(id string) error {
 	_, err := s.db.Exec(`DELETE FROM dismissed WHERE id = ?`, id)
 	return err
