@@ -1,9 +1,9 @@
 package sources
 
 import (
+	"cmp"
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/alibori/docket-tui/internal/model"
@@ -72,30 +72,101 @@ func (d Demo) Fetch(_ context.Context, _ time.Time) ([]model.Item, error) {
 	return items, nil
 }
 
-// Details returns a sample full view, for trying the detail popup: a mail
-// thread for mail refs, else a Jira issue.
-func (Demo) Details(_ context.Context, id string) (Details, error) {
-	if strings.HasPrefix(id, "demothread") {
-		return Details{
-			Fields: [][2]string{{"Subject", "Q1 estimate"}},
-			Comments: []Comment{
-				{Author: "Marta Puig <marta@example.com>", When: time.Now().Add(-75 * time.Hour), Text: "To: you@example.com\n\nHi! Could you send me the Q1 estimate?"},
-				{Author: "You <you@example.com>", When: time.Now().Add(-50 * time.Hour), Text: "To: Marta Puig\n\nSure, by Thursday.\n\nBest"},
-				{Author: "Marta Puig <marta@example.com>", When: time.Now().Add(-30 * time.Hour), Text: "To: you@example.com\n\nGreat, thanks. Please split it by team."},
-				{Author: "Marta Puig <marta@example.com>", When: time.Now().Add(-10 * time.Hour), Text: "To: you@example.com\n\nI need it before Friday's board meeting.\n\nThanks,\nMarta", Unread: true},
-			},
-			Total: 4,
-		}, nil
+// Details returns the made-up full view of one item: an issue, a pull request
+// or a mail thread.
+func (d Demo) Details(ctx context.Context, id string) (Details, error) {
+	items, err := d.Fetch(ctx, time.Time{})
+	if err != nil {
+		return Details{}, err
 	}
-	return Details{
-		Fields: [][2]string{{"Type", "Bug"}, {"Reporter", "Carol Vidal"}, {"Sprint", "Sprint 12"}},
-		Body:   "Users on Safari 18 get sent back to the login page after signing in.\n\nSteps\n\n1. Open the app in Safari\n2. Log in\n\n• Happens since the cookie change\n• Chrome and Firefox are fine",
-		Comments: []Comment{
-			{Author: "Carol Vidal", When: time.Now().Add(-26 * time.Hour), Text: "Still happening on staging."},
-			{Author: "Iván F.", When: time.Now().Add(-3 * time.Hour), Text: "Can you check the SameSite flag on the session cookie?"},
-		},
-		Total: 4,
-	}, nil
+	for _, it := range items {
+		if cmp.Or(it.Ref, it.ID) == id {
+			return demoDetails(it.Title), nil
+		}
+	}
+	return Details{}, fmt.Errorf("no demo item %q", id)
+}
+
+// demoDetails is the full view of the item called title.
+func demoDetails(title string) Details {
+	ago := func(hours int) time.Time { return time.Now().Add(-time.Duration(hours) * time.Hour) }
+	issue := func(kind, reporter, sprint, body string, comments ...Comment) Details {
+		d := Details{Fields: [][2]string{{"Type", kind}, {"Reporter", reporter}}, Body: body, Comments: comments, Total: len(comments)}
+		if sprint != "" {
+			d.Fields = append(d.Fields, [2]string{"Sprint", sprint})
+		}
+		return d
+	}
+	pull := func(author, branch, changes, body string, comments ...Comment) Details {
+		return Details{Fields: [][2]string{{"Author", author}, {"Branch", branch + " → main"}, {"Changes", changes}},
+			Body: body, Comments: comments, Total: len(comments)}
+	}
+	mail := func(subject string, messages ...Comment) Details {
+		return Details{Fields: [][2]string{{"Subject", subject}}, Comments: messages, Total: len(messages)}
+	}
+
+	switch title {
+	case "Fix login redirect loop on Safari":
+		d := issue("Bug", "Carol Vidal", "Sprint 12",
+			"Users on Safari 18 get sent back to the login page after signing in.\n\nSteps\n\n1. Open the app in Safari\n2. Log in\n\n• Happens since the cookie change\n• Chrome and Firefox are fine",
+			Comment{Author: "Carol Vidal", When: ago(26), Text: "Still happening on staging."},
+			Comment{Author: "Iván F.", When: ago(3), Text: "Can you check the SameSite flag on the session cookie?"})
+		d.Total = 4 // to show "last 2 of 4"
+		return d
+	case "Export invoices as CSV":
+		return issue("Story", "Ana Roca", "Sprint 12",
+			"Accounting wants to download a month of invoices as one CSV file.\n\n• One row per invoice\n• Dates as 2026-01-31, amounts with a dot",
+			Comment{Author: "Ana Roca", When: ago(20), Text: "A semicolon as separator, please: they open it in Excel."})
+	case "Push notification opt-in screen":
+		return issue("Story", "Iván F.", "Sprint 12",
+			"Explain what we notify about before the system asks for permission. \"Not now\" asks again after two weeks.")
+	case "Migrate cron jobs to queue workers":
+		return issue("Task", "Carol Vidal", "Sprint 12",
+			"The nightly jobs overlap when one runs late. Move them to the queue, one at a time:\n\n1. Invoice reminders\n2. Search index\n3. Usage reports",
+			Comment{Author: "Iván F.", When: ago(30), Text: "Start with the reminders, they fail most often."})
+	case "Accessibility audit fixes":
+		return issue("Task", "Ana Roca", "",
+			"What the audit found:\n\n• Low contrast in the secondary buttons\n• Form errors are not read aloud\n• The date picker can't be used with the keyboard")
+	case "Upgrade the web framework":
+		return issue("Task", "Iván F.", "",
+			"Our version gets security fixes for a few more months only. Read the upgrade guide and list what breaks.")
+	case "Cookie banner copy":
+		return issue("Task", "Ana Roca", "Sprint 11",
+			"Use the text legal approved, in all three languages.",
+			Comment{Author: "Ana Roca", When: ago(50), Text: "Live and checked, thanks!"})
+
+	case "acme/api#412 Add rate limiting middleware":
+		return pull("ivan-f", "rate-limit", "+214 −12 in 6 files",
+			"Limits each API key to 100 requests a minute and answers 429 with a Retry-After header above that.\n\nThe counters are in Redis, so all servers share them.",
+			Comment{Author: "ivan-f", When: ago(7), Text: "Ready for review. Is 100 a minute enough for the mobile app?"})
+	case "acme/web#88 Dark mode toggle":
+		return pull("you", "dark-mode", "+96 −31 in 9 files",
+			"Adds a light / dark / system switch to the settings and remembers the choice.",
+			Comment{Author: "carol-v", When: ago(8), Text: "Approved\nLooks great, also on my phone."})
+	case "acme/app#301 Offline sync":
+		return pull("you", "offline-sync", "+540 −88 in 17 files",
+			withFailing([]string{"test (ios)"}, "Keeps edits made without a connection and sends them once it is back. The latest edit wins."),
+			Comment{Author: "ana-roca", When: ago(12), Text: "Requested changes\nTwo edits of the same note lose the first one. Can we keep both?"},
+			Comment{Author: "carol-v", When: ago(9), Text: "The iOS test fails for me too, it looks like a timeout."})
+
+	case "Reply to Marta about the Q1 estimate":
+		const marta = "Marta Puig <marta@example.com>"
+		return mail("Q1 estimate",
+			Comment{Author: marta, When: ago(75), Text: "To: you@example.com\n\nHi! Could you send me the Q1 estimate?"},
+			Comment{Author: "You <you@example.com>", When: ago(50), Text: "To: Marta Puig\n\nSure, by Thursday.\n\nBest"},
+			Comment{Author: marta, When: ago(30), Text: "To: you@example.com\n\nGreat, thanks. Please split it by team."},
+			Comment{Author: marta, When: ago(10), Text: "To: you@example.com\n\nI need it before Friday's board meeting.\n\nThanks,\nMarta", Unread: true})
+	case "Send signed NDA to legal":
+		return mail("NDA for Acme",
+			Comment{Author: "Legal <legal@example.com>", When: ago(11), Text: "To: you@example.com\n\nHello,\n\nThe NDA for Acme is attached. Please sign it and send it back by Monday.\n\nLegal team", Unread: true})
+	case "Review release notes draft":
+		return mail("Release notes 4.2",
+			Comment{Author: "Jordi Mas <jordi@example.com>", When: ago(12), Text: "To: you@example.com\n\nHi,\n\nHere is the draft of the 4.2 release notes. Could you review it before Sunday? I'm least sure about the part on offline sync.\n\nJordi", Unread: true})
+	case "Office closed on 24 December":
+		return mail("Office closed on 24 December",
+			Comment{Author: "Office <office@example.com>", When: ago(13), Text: "To: everyone@example.com\n\nHi all,\n\nThe office is closed on Christmas Eve. Happy holidays!", Unread: true})
+	}
+	return Details{}
 }
 
 func demoStage(kind, status string) string {
