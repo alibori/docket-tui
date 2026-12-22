@@ -32,8 +32,11 @@ func fakeGitHub(t *testing.T) (*httptest.Server, *[]string) {
 			queries = append(queries, r.URL.RawQuery)
 			mu.Unlock()
 			name += "_mine"
-			if strings.Contains(r.URL.Query().Get("q"), "user-review-requested:@me") {
+			switch q := r.URL.Query().Get("q"); {
+			case strings.Contains(q, "user-review-requested:@me"):
 				name = "search_issues_review"
+			case strings.Contains(q, "assignee:@me"):
+				name = "search_issues_assigned"
 			}
 		}
 		b, err := os.ReadFile(filepath.Join("testdata", "github", name+".json"))
@@ -54,6 +57,7 @@ func TestGitHubFetch(t *testing.T) {
 		Orgs:    []string{"acme", "other"},
 		Token:   func(context.Context) (string, error) { return "test-token", nil },
 		BaseURL: srv.URL,
+		Issues:  true,
 	}
 	items, err := g.Fetch(context.Background(), time.Time{})
 	if err != nil {
@@ -74,8 +78,8 @@ func TestGitHubFetch(t *testing.T) {
 		{"acme/app#302", model.KindChange, "draft · CI … · review pending", 1},
 		{"acme/app#303", model.KindChange, "state unknown", 1},
 	}
-	if len(items) != len(want) {
-		t.Errorf("got %d items, want %d: %+v", len(items), len(want), items)
+	if len(items) != len(want)+1 { // and the assigned issue, checked below
+		t.Errorf("got %d items, want %d: %+v", len(items), len(want)+1, items)
 	}
 	for _, w := range want {
 		it, ok := byID[w.id]
@@ -103,13 +107,62 @@ func TestGitHubFetch(t *testing.T) {
 		t.Errorf("mapping: %+v", rl)
 	}
 
-	if len(*queries) != 2 {
+	// An issue assigned to me: the Issues tab, due when its milestone is.
+	is := byID["acme/app#7"]
+	if is.Kind != model.KindIssue || is.Stage != model.StageTodo || is.Status != "" || is.Priority != 0 ||
+		is.Title != "acme/app#7 Login fails on Safari" || is.URL != "https://github.com/acme/app/issues/7" ||
+		is.Ref != "acme/app/issues/7" || is.Due == nil || !is.Due.Equal(time.Date(2026, 12, 31, 8, 0, 0, 0, time.UTC)) {
+		t.Errorf("issue: %+v", is)
+	}
+
+	if len(*queries) != 3 {
 		t.Fatalf("queries = %v", *queries)
 	}
+	issueQueries := 0
 	for _, q := range *queries {
-		if !strings.Contains(q, "advanced_search=true") || !strings.Contains(q, "%28org%3Aacme+OR+org%3Aother%29") ||
-			!strings.Contains(q, "is%3Apr+is%3Aopen+archived%3Afalse") {
+		if !strings.Contains(q, "advanced_search=true") || !strings.Contains(q, "%28org%3Aacme+OR+org%3Aother%29") {
 			t.Errorf("query = %s", q)
+		}
+		switch {
+		case strings.Contains(q, "is%3Aissue+is%3Aopen+archived%3Afalse+assignee%3A%40me"):
+			issueQueries++
+		case !strings.Contains(q, "is%3Apr+is%3Aopen+archived%3Afalse"):
+			t.Errorf("query = %s", q)
+		}
+	}
+	if issueQueries != 1 {
+		t.Errorf("%d searches for assigned issues, want 1: %v", issueQueries, *queries)
+	}
+
+	// Switched off, issues aren't searched.
+	*queries = nil
+	g.Issues = false
+	items, err = g.Fetch(context.Background(), time.Time{})
+	if err != nil || len(items) != len(want) || len(*queries) != 2 {
+		t.Errorf("without issues: %d items, queries %v, err %v", len(items), *queries, err)
+	}
+}
+
+// An issue's details: its description, labels and milestone, and comments.
+func TestGitHubIssueDetails(t *testing.T) {
+	srv, _ := fakeGitHub(t)
+	g := GitHub{Token: func(context.Context) (string, error) { return "test-token", nil }, BaseURL: srv.URL}
+	d, err := g.Details(context.Background(), "acme/app/issues/7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "Steps:\n\n1. Open the login page"; d.Body != want {
+		t.Errorf("body = %q, want %q", d.Body, want)
+	}
+	if got, want := fmt.Sprint(d.Fields), "[[Author dan] [Labels bug, web] [Milestone 1.2]]"; got != want {
+		t.Errorf("fields = %s, want %s", got, want)
+	}
+	if len(d.Comments) != 1 || d.Comments[0].Author != "eve" || d.Comments[0].Text != "Also on iOS." || d.Total != 1 {
+		t.Errorf("comments = %+v, total %d", d.Comments, d.Total)
+	}
+	for _, id := range []string{"acme/app/issues/x", "acme/../issues/7", "acme/app/issues/7/../1"} {
+		if _, err := g.Details(context.Background(), id); err == nil {
+			t.Errorf("%q: no error, want it refused", id)
 		}
 	}
 }

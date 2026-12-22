@@ -22,13 +22,18 @@ var (
 	// pullID matches pull request ids like acme/web#88 (they go into a URL
 	// path, so a repo can't be only dots).
 	pullID = regexp.MustCompile(`^([A-Za-z0-9_-]+)/([A-Za-z0-9._-]*[A-Za-z0-9_-][A-Za-z0-9._-]*)#([0-9]{1,9})$`)
+	// issueID matches the refs of issues, like acme/web/issues/7.
+	issueID = regexp.MustCompile(`^([A-Za-z0-9_-]+)/([A-Za-z0-9._-]*[A-Za-z0-9_-][A-Za-z0-9._-]*)/issues/([0-9]{1,9})$`)
 	// htmlComment is what pull request templates tell the author.
 	htmlComment = regexp.MustCompile(`(?s)<!--.*?-->`)
 )
 
 // Details fetches one pull request's description, failing checks, reviews
-// and last comments.
+// and last comments, or an issue's description and last comments.
 func (g GitHub) Details(ctx context.Context, id string) (Details, error) {
+	if m := issueID.FindStringSubmatch(id); m != nil {
+		return g.issueDetails(ctx, m[1], m[2], m[3])
+	}
 	m := pullID.FindStringSubmatch(id)
 	if m == nil {
 		return Details{}, fmt.Errorf("not a pull request: %q", id)
@@ -141,6 +146,47 @@ func failingChecks(ctx context.Context, c *github.Client, owner, repo, sha strin
 		}
 	}
 	return names, nil
+}
+
+// issueDetails is an issue's description, labels, milestone and last comments.
+func (g GitHub) issueDetails(ctx context.Context, owner, repo, num string) (Details, error) {
+	n, err := strconv.Atoi(num)
+	if err != nil {
+		return Details{}, err
+	}
+	c, err := g.client(ctx)
+	if err != nil {
+		return Details{}, err
+	}
+	is, _, err := c.Issues.Get(ctx, owner, repo, n)
+	if err != nil {
+		return Details{}, err
+	}
+	// Oldest first: ask for the last page, as for pull requests.
+	last := github.ListOptions{PerPage: 100, Page: max(1, (is.GetComments()+99)/100)}
+	comments, _, err := c.Issues.ListComments(ctx, owner, repo, n, &github.IssueListCommentsOptions{ListOptions: last})
+	if err != nil {
+		return Details{}, err
+	}
+
+	d := Details{Body: markdownText(is.GetBody()), Total: is.GetComments()}
+	add := func(k, v string) {
+		if v != "" {
+			d.Fields = append(d.Fields, [2]string{k, model.Clean(v, false)})
+		}
+	}
+	add("Author", is.GetUser().GetLogin())
+	var labels []string
+	for _, l := range is.Labels {
+		labels = append(labels, l.GetName())
+	}
+	add("Labels", strings.Join(labels, ", "))
+	add("Milestone", is.GetMilestone().GetTitle())
+	for _, c := range comments {
+		d.Comments = append(d.Comments, Comment{Author: model.Clean(c.GetUser().GetLogin(), false), When: c.GetCreatedAt().Time, Text: markdownText(c.GetBody())})
+	}
+	d.Comments = d.Comments[max(0, len(d.Comments)-shownPRComments):]
+	return d, nil
 }
 
 // withFailing puts the names of the failing checks before a description: what

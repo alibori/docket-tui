@@ -18,9 +18,11 @@ import (
 )
 
 // GitHub lists open pull requests waiting for my review and my own open
-// pull requests, with CI and review state for the latter.
+// pull requests, with CI and review state for the latter, and the open
+// issues assigned to me.
 type GitHub struct {
-	Orgs []string // limit to these orgs/users; empty = all
+	Orgs   []string // limit to these orgs/users; empty = all
+	Issues bool     // also the open issues assigned to me
 
 	// For tests: token source (default gh auth token, then $GITHUB_TOKEN)
 	// and API base URL (default api.github.com).
@@ -73,16 +75,25 @@ func (g GitHub) Fetch(ctx context.Context, _ time.Time) ([]model.Item, error) {
 		return nil, err
 	}
 
-	toReview, err := g.search(ctx, c, "user-review-requested:@me")
+	toReview, err := g.search(ctx, c, "is:pr", "user-review-requested:@me")
 	if err != nil {
 		return nil, fmt.Errorf("search review requests: %w", err)
 	}
-	mine, err := g.search(ctx, c, "author:@me")
+	mine, err := g.search(ctx, c, "is:pr", "author:@me")
 	if err != nil {
 		return nil, fmt.Errorf("search my PRs: %w", err)
 	}
+	var assigned []*github.Issue
+	if g.Issues {
+		if assigned, err = g.search(ctx, c, "is:issue", "assignee:@me"); err != nil {
+			return nil, fmt.Errorf("search my issues: %w", err)
+		}
+	}
 
 	var items []model.Item
+	for _, is := range assigned {
+		items = append(items, issueItem(is))
+	}
 	for _, is := range toReview {
 		it := prItem(is, model.KindReview)
 		it.Stage = model.StageTodo
@@ -114,10 +125,11 @@ func (g GitHub) Fetch(ctx context.Context, _ time.Time) ([]model.Item, error) {
 	return append(items, mineItems...), nil
 }
 
-// search runs one issue search for open, non-archived PRs.
-// ponytail: first page only (100 PRs), paginate if anyone ever has more.
-func (g GitHub) search(ctx context.Context, c *github.Client, who string) ([]*github.Issue, error) {
-	q := "is:pr is:open archived:false " + who
+// search runs one issue search for open, non-archived PRs or issues (what:
+// is:pr or is:issue).
+// ponytail: first page only (100), paginate if anyone ever has more.
+func (g GitHub) search(ctx context.Context, c *github.Client, what, who string) ([]*github.Issue, error) {
+	q := what + " is:open archived:false " + who
 	switch len(g.Orgs) {
 	case 0:
 	case 1:
@@ -148,6 +160,19 @@ func prItem(is *github.Issue, kind string) model.Item {
 		UpdatedAt: is.GetUpdatedAt().Time,
 		URL:       is.GetHTMLURL(),
 	}
+}
+
+// issueItem is an issue assigned to me, due when its milestone is. Its ref is
+// the issue's address, so that its details know it isn't a pull request.
+func issueItem(is *github.Issue) model.Item {
+	it := prItem(is, model.KindIssue)
+	it.Stage = model.StageTodo
+	owner, repo := repoOf(is)
+	it.Ref = fmt.Sprintf("%s/%s/issues/%d", owner, repo, is.GetNumber())
+	if due := is.GetMilestone().GetDueOn(); !due.IsZero() {
+		it.Due = &due.Time
+	}
+	return it
 }
 
 // repoOf parses ".../repos/{owner}/{repo}" from a search result.

@@ -1,0 +1,11 @@
+{
+  "number": 7,
+  "title": "Login fails on Safari",
+  "state": "open",
+  "html_url": "https://github.com/acme/app/issues/7",
+  "body": "Steps:\r\n\r\n<!-- what you did -->\r\n1. Open the login page",
+  "user": {"login": "dan"},
+  "labels": [{"name": "bug"}, {"name": "web"}],
+  "milestone": {"title": "1.2", "due_on": "2026-12-31T08:00:00Z"},
+  "comments": 1
+}

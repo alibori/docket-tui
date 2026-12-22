@@ -7,7 +7,7 @@ accounts), and they share their tab, each row labelled with its source.
 | Type          | Shows                                                  | Tab    |
 | ------------- | ------------------------------------------------------ | ------ |
 | `jira`        | Jira Cloud issues matched by a JQL search              | Issues |
-| `github`      | pull requests waiting for your review, and your own    | Code   |
+| `github`      | pull requests waiting for your review, your own, and issues assigned to you | Code, Issues |
 | `bitbucket`   | Bitbucket Cloud pull requests waiting for your review, and your own | Code |
 | `imap`        | your unread mail, from any IMAP server                 | Inbox  |
 | `command`     | whatever a program prints as JSON, see [Command sources](command-sources.md)          | its `kind` |
@@ -24,15 +24,19 @@ ones; authorise it for orgs that use SSO). docket shows:
   directly (`user-review-requested:@me`), status "review requested".
 - **Your open PRs** (kind `change`), with CI and review state, e.g.
   `CI ✓ · approved`, `CI ✗ · changes requested`, `draft · CI … · review pending`.
+- **Issues assigned to you** (kind `issue`, the Issues tab), open ones, due
+  when their milestone is. Set `issues = false` to leave them out.
 
 `enter` on a PR loads which checks fail, its description, reviews and the
 last 20 comments (those on the code with their file and line), author, branch
 and size. The side panel loads it too once the selection rests on a PR; it is
 kept until the next `r`. Markdown shows as written, and the diff is not there:
-`o` opens the PR for that.
+`o` opens the PR for that. On an issue it loads its description, labels,
+milestone and last 20 comments.
 
-`orgs` limits both to some orgs or users. PRs have no due date, so they
-appear under "No due date" in the Day view.
+`orgs` limits all three to some orgs or users. PRs, and issues without a
+milestone, have no due date, so they appear under "No due date" in the Day
+view.
 
 ## Bitbucket
 

@@ -195,6 +195,10 @@ a choice someone might later undo.
 - **Direct review requests only** (`user-review-requested:@me`), not requests
   to your teams, which can be noisy in large organisations. Switch to `review-requested`
   in `sources/github.go` if you want team requests too.
+- **Assigned issues only** (`assignee:@me`), not issues you opened, follow or
+  were mentioned in: those are notifications, not work. Their due date is the
+  milestone's, GitHub's only date. Their `ref` is the issue's address
+  (`acme/web/issues/7`), so details know it's an issue without asking GitHub.
 - **PR state** costs 4 REST calls per PR of yours (PR, check runs, commit
   statuses, reviews), 6 PRs at a time. CI is failing if any check run or
   commit status failed (including cancelled/timed out), pending if any is
