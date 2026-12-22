@@ -3,7 +3,7 @@
 All notable changes. Versions follow [Semantic Versioning](https://semver.org);
 before 1.0, a minor version may change behaviour.
 
-## Unreleased
+## 0.8.0
 
 ### Added
 - The Day view of today has a Next dues section, below Due today: the work
