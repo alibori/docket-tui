@@ -71,3 +71,11 @@ between two refreshes, or while docket is closed, it stays hidden.
   appears from 110 columns, a third of the width (at least 38 columns).
 - `o` does nothing visible (WSL, a minimal Linux): set `$BROWSER` to the
   program that opens links, e.g. `BROWSER=wslview`.
+- `can't read the keyring` or `save … to the keyring` (a server, WSL, a
+  desktop without GNOME Keyring or KWallet): Linux has no keyring docket can
+  reach. Either set each token in the environment instead, as
+  `$DOCKET_<NAME>_<KEY>` (see [Configuration](configuration.md#settings-and-configtoml))
+  and leave it empty in the form, or start a keyring for the session:
+  `dbus-run-session -- sh -c 'gnome-keyring-daemon --unlock && docket'`
+  (it reads the keyring's password on standard input). The Google sign-in
+  saves its token in the keyring, so it needs the second way.

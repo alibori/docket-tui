@@ -64,8 +64,9 @@ left out and named in the footer.
 Tokens are never written to the file: they are kept in the OS keyring
 (GNOME Keyring / KWallet via Secret Service, macOS Keychain) as
 `<name>.<key>`, and `$DOCKET_<NAME>_<KEY>` overrides them (e.g.
-`DOCKET_WORK_JIRA_API_TOKEN`; `JIRA_API_TOKEN` also works for Jira). The file
-looks like this:
+`DOCKET_WORK_JIRA_API_TOKEN`; `JIRA_API_TOKEN` also works for Jira). Without
+a keyring (a server, WSL), see [Troubleshooting](keys.md#troubleshooting). The
+file looks like this:
 
 ```toml
 [sources.jira]
