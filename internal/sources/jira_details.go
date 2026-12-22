@@ -35,11 +35,11 @@ func (j *Jira) Details(ctx context.Context, id string) (Details, error) {
 	var is struct {
 		Fields map[string]json.RawMessage `json:"fields"`
 	}
-	if err := j.get(ctx, "/rest/api/3/issue/"+url.PathEscape(key)+"?"+url.Values{"fields": {fields}}.Encode(), &is); err != nil {
+	if err := j.get(ctx, j.api()+"/issue/"+url.PathEscape(key)+"?"+url.Values{"fields": {fields}}.Encode(), &is); err != nil {
 		return Details{}, err
 	}
 	var f struct {
-		Description *adfNode              `json:"description"`
+		Description json.RawMessage       `json:"description"`
 		IssueType   struct{ Name string } `json:"issuetype"`
 		Reporter    *struct {
 			DisplayName string `json:"displayName"`
@@ -55,8 +55,8 @@ func (j *Jira) Details(ctx context.Context, id string) (Details, error) {
 				Author struct {
 					DisplayName string `json:"displayName"`
 				} `json:"author"`
-				Created string  `json:"created"`
-				Body    adfNode `json:"body"`
+				Created string          `json:"created"`
+				Body    json.RawMessage `json:"body"`
 			} `json:"comments"`
 		} `json:"comment"`
 	}
@@ -85,9 +85,7 @@ func (j *Jira) Details(ctx context.Context, id string) (Details, error) {
 	if name := sprintName(is.Fields[sprint]); name != "" {
 		add("Sprint", name)
 	}
-	if f.Description != nil {
-		d.Body = model.Clean(adfText(*f.Description), true)
-	}
+	d.Body = model.Clean(jiraText(f.Description), true)
 	cs := f.Comment.Comments
 	if len(cs) > jiraShownComments {
 		cs = cs[len(cs)-jiraShownComments:]
@@ -97,7 +95,7 @@ func (j *Jira) Details(ctx context.Context, id string) (Details, error) {
 		d.Comments = append(d.Comments, Comment{
 			Author: model.Clean(c.Author.DisplayName, false),
 			When:   when,
-			Text:   model.Clean(adfText(c.Body), true),
+			Text:   model.Clean(jiraText(c.Body), true),
 		})
 	}
 	if d.Total < len(d.Comments) {
@@ -120,6 +118,20 @@ func sprintName(raw json.RawMessage) string {
 		}
 	}
 	return sprints[len(sprints)-1].Name
+}
+
+// jiraText is rich text as plain text: Data Center's wiki markup as written,
+// Cloud's ADF through adfText; "" for none.
+func jiraText(raw json.RawMessage) string {
+	var wiki string
+	if json.Unmarshal(raw, &wiki) == nil {
+		return strings.ReplaceAll(wiki, "\r\n", "\n")
+	}
+	var n adfNode
+	if json.Unmarshal(raw, &n) != nil {
+		return ""
+	}
+	return adfText(n)
 }
 
 // adfNode is Atlassian Document Format, the rich text of Jira Cloud.

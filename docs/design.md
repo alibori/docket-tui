@@ -221,6 +221,12 @@ a choice someone might later undo.
   sprint field's id differs per site, so it is looked up once through
   `/rest/api/3/field` (schema `com.pyxis.greenhopper.jira:gh-sprint`); sites
   without Jira Software simply have no sprint fallback.
+- **Jira Data Center** has no v3 and no `search/jql`: it gets REST v2
+  (`/rest/api/2/search`, paged by `startAt`) and its personal access token as
+  a bearer token, where Cloud takes email and token as basic auth. A
+  `data_center` setting chooses, not a guess from the URL: a wrong guess
+  fails with a 401 that points at the token. Wiki markup is shown
+  as written, not converted, as GitHub's Markdown is.
 - **Jira priorities**: Highest/Blocker/Critical 5, High/Major 4, Medium 3,
   Low/Minor 2, Lowest/Trivial 1; custom priority names count as 0 (none).
 - **Jira titles** start with the issue key (`PROJ-123 Summary`) like GitHub

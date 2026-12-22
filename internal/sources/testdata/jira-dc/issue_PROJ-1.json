@@ -1,0 +1,18 @@
+{
+  "key": "PROJ-1",
+  "fields": {
+    "description": "Login loops on *Safari 18*.\r\n\r\n# Open the app\r\n# Log in",
+    "issuetype": {"name": "Bug"},
+    "reporter": {"displayName": "Carol Vidal"},
+    "assignee": {"displayName": "Alex B."},
+    "labels": ["safari"],
+    "created": "2026-12-10T09:00:00.000+0100",
+    "comment": {
+      "total": 1,
+      "comments": [
+        {"author": {"displayName": "Carol Vidal"}, "created": "2026-12-11T09:00:00.000+0100", "body": "Can you check {{SameSite}}?"}
+      ]
+    },
+    "customfield_10021": null
+  }
+}

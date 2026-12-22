@@ -1,8 +1,10 @@
 package sources
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -162,5 +164,92 @@ func TestJiraConcurrentFetchAndDetails(t *testing.T) {
 		if err := <-done; err != nil {
 			t.Error(err)
 		}
+	}
+}
+
+// fakeJiraDC is a Jira Data Center: a personal access token as a bearer
+// token, REST API v2, pages by startAt, wiki text instead of ADF.
+func fakeJiraDC(t *testing.T) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer pat-secret" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		var path string
+		switch r.URL.Path {
+		case "/rest/api/2/field":
+			path = filepath.Join("testdata", "jira", "field.json") // same shape as Cloud's
+		case "/rest/api/2/issue/PROJ-1":
+			path = filepath.Join("testdata", "jira-dc", "issue_PROJ-1.json")
+		case "/rest/api/2/search":
+			q := r.URL.Query()
+			if q.Get("jql") != "assignee = currentUser()" || !strings.Contains(q.Get("fields"), "customfield_10021") {
+				t.Errorf("search query = %v", q)
+			}
+			path = filepath.Join("testdata", "jira-dc", "search_"+cmp.Or(q.Get("startAt"), "0")+".json")
+		}
+		b, err := os.ReadFile(path)
+		if path == "" || err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(b)
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestJiraDataCenter(t *testing.T) {
+	srv := fakeJiraDC(t)
+	j := &Jira{BaseURL: srv.URL, Token: "pat-secret", JQL: "assignee = currentUser()", DataCenter: true}
+	items, err := j.Fetch(context.Background(), time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, it := range items {
+		got = append(got, it.Title+" · "+it.Status)
+	}
+	want := []string{"PROJ-1 Fix login redirect loop · In Progress", "PROJ-2 Export invoices as CSV · To Do", "PROJ-3 Upgrade the framework · Backlog"}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("items = %q, want %q", got, want)
+	}
+	if len(items) == 3 && (items[0].Priority != 4 || items[0].Due == nil || items[0].URL != srv.URL+"/browse/PROJ-1") {
+		t.Errorf("PROJ-1 = %+v", items[0])
+	}
+
+	d, err := j.Details(context.Background(), "PROJ-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "Login loops on *Safari 18*.\n\n# Open the app\n# Log in"; d.Body != want {
+		t.Errorf("body = %q, want %q", d.Body, want)
+	}
+	if len(d.Comments) != 1 || d.Comments[0].Text != "Can you check {{SameSite}}?" || d.Comments[0].Author != "Carol Vidal" {
+		t.Errorf("comments = %+v", d.Comments)
+	}
+
+	j.Token = "wrong"
+	if _, err := j.Fetch(context.Background(), time.Time{}); err == nil || !strings.Contains(err.Error(), "personal access token") {
+		t.Errorf("bad token: err = %v, want it to name the personal access token", err)
+	}
+}
+
+// Jira Cloud needs the email the token belongs to; Data Center doesn't.
+func TestJiraEmailOnlyForCloud(t *testing.T) {
+	base := Settings{"base_url": "https://jira.acme.com", "api_token": "t", "jql": DefaultJQL}
+	if _, err := jiraType.New(base); err == nil || !strings.Contains(err.Error(), "email") {
+		t.Errorf("Cloud without email: err = %v", err)
+	}
+	dc := maps.Clone(base)
+	dc["data_center"] = true
+	src, err := jiraType.New(dc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j, ok := src.(*Jira); !ok || !j.DataCenter {
+		t.Errorf("source = %+v, want a Data Center Jira", src)
 	}
 }

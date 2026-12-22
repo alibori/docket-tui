@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -17,9 +18,10 @@ import (
 )
 
 // Jira lists the issues matched by JQL (default: assigned to me, not Done)
-// through the Jira Cloud REST API v3.
+// through the Jira Cloud REST API v3, or a Data Center's REST API v2.
 type Jira struct {
 	BaseURL, Email, Token, JQL string
+	DataCenter                 bool // self-hosted: a personal access token and REST API v2
 
 	// Fetch and Details run concurrently (a sync while an issue is open):
 	// mu guards the lazily set fields below.
@@ -42,17 +44,22 @@ func (j *Jira) Fetch(ctx context.Context, _ time.Time) ([]model.Item, error) {
 		fields += "," + sprint
 	}
 	var items []model.Item
-	next := ""
+	next, seen := "", 0
 	// ponytail: 10 pages × 100 issues cap; a personal "assigned to me" list never gets near it.
 	for range 10 {
 		q := url.Values{"jql": {j.JQL}, "fields": {fields}, "maxResults": {"100"}}
-		if next != "" {
+		path := "/rest/api/3/search/jql?"
+		if j.DataCenter { // no search/jql there: the old search, paged by position
+			path = "/rest/api/2/search?"
+			q.Set("startAt", strconv.Itoa(seen))
+		} else if next != "" {
 			q.Set("nextPageToken", next)
 		}
 		var page jiraSearchPage
-		if err := j.get(ctx, "/rest/api/3/search/jql?"+q.Encode(), &page); err != nil {
+		if err := j.get(ctx, path+q.Encode(), &page); err != nil {
 			return nil, err
 		}
+		seen += len(page.Issues)
 		for _, raw := range page.Issues {
 			it, err := j.item(raw, sprint)
 			if err != nil { // one odd issue shouldn't hide all the others
@@ -61,7 +68,8 @@ func (j *Jira) Fetch(ctx context.Context, _ time.Time) ([]model.Item, error) {
 			}
 			items = append(items, it)
 		}
-		if page.IsLast || page.NextPageToken == "" {
+		if j.DataCenter && (seen >= page.Total || len(page.Issues) == 0) ||
+			!j.DataCenter && (page.IsLast || page.NextPageToken == "") {
 			return items, nil
 		}
 		next = page.NextPageToken
@@ -100,8 +108,18 @@ const SprintEndNote = " · sprint end"
 
 type jiraSearchPage struct {
 	Issues        []jiraIssue `json:"issues"`
-	NextPageToken string      `json:"nextPageToken"`
-	IsLast        bool        `json:"isLast"`
+	NextPageToken string      `json:"nextPageToken"` // Cloud
+	IsLast        bool        `json:"isLast"`        // Cloud
+	Total         int         `json:"total"`         // Data Center
+}
+
+// api is the start of REST paths: v3 on Cloud, v2 on Data Center, which has
+// no v3.
+func (j *Jira) api() string {
+	if j.DataCenter {
+		return "/rest/api/2"
+	}
+	return "/rest/api/3"
 }
 
 type jiraIssue struct {
@@ -211,7 +229,7 @@ func (j *Jira) findSprintField(ctx context.Context) (string, error) {
 			Custom string `json:"custom"`
 		} `json:"schema"`
 	}
-	if err := j.get(ctx, "/rest/api/3/field", &fields); err != nil {
+	if err := j.get(ctx, j.api()+"/field", &fields); err != nil {
 		return "", err
 	}
 	for _, f := range fields {
@@ -227,7 +245,11 @@ func (j *Jira) get(ctx context.Context, path string, out any) error {
 	if err != nil {
 		return err
 	}
-	req.SetBasicAuth(j.Email, j.Token)
+	if j.DataCenter {
+		req.Header.Set("Authorization", "Bearer "+j.Token) // a personal access token
+	} else {
+		req.SetBasicAuth(j.Email, j.Token)
+	}
 	req.Header.Set("Accept", "application/json")
 	resp, err := j.client.Do(req)
 	if err != nil {
@@ -237,6 +259,9 @@ func (j *Jira) get(ctx context.Context, path string, out any) error {
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 	if err != nil {
 		return err
+	}
+	if resp.StatusCode == http.StatusUnauthorized && j.DataCenter {
+		return errors.New("401 unauthorized: check the Jira personal access token (press s)")
 	}
 	if resp.StatusCode != http.StatusOK {
 		return jiraError(resp.StatusCode, body)

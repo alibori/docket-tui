@@ -6,7 +6,7 @@ accounts), and they share their tab, each row labelled with its source.
 
 | Type          | Shows                                                  | Tab    |
 | ------------- | ------------------------------------------------------ | ------ |
-| `jira`        | Jira Cloud issues matched by a JQL search              | Issues |
+| `jira`        | Jira Cloud or Data Center issues matched by a JQL search              | Issues |
 | `github`      | pull requests waiting for your review, your own, and issues assigned to you | Code, Issues |
 | `bitbucket`   | Bitbucket Cloud pull requests waiting for your review, and your own | Code |
 | `imap`        | your unread mail, from any IMAP server                 | Inbox  |
@@ -74,6 +74,13 @@ if it has none, the end of its active sprint (status then ends in
 `enter` on an issue loads its description, last 3 comments, type, assignee,
 reporter, labels and sprint (about 0.2 s; kept until the next `r`). Scroll
 the popup with `↑ ↓` or `space`.
+
+**Jira Data Center or Server** (a Jira your company runs, 8.14 or later):
+set Data Center to yes, leave the email empty, and use a personal access
+token from your Jira profile → Personal Access Tokens. The site must be
+reachable over https. Descriptions and comments show Jira's wiki markup as
+written (`*bold*`, `{code}`). On some versions the sprint field has another
+format, and then sprint end dates are not shown.
 
 ## Mail over IMAP (`imap`)
 

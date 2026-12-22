@@ -185,14 +185,16 @@ var issueFields = []Field{
 }
 
 var jiraType = Type{
-	Name: "jira", Label: "Jira", About: "Jira Cloud issues matched by a JQL search",
+	Name: "jira", Label: "Jira", About: "Jira Cloud or Data Center issues matched by a JQL search",
 	Fields: append([]Field{
 		{Key: "base_url", Label: "Site URL", Placeholder: "https://yourcompany.atlassian.net", Required: true,
-			Help: "Your Jira Cloud address."},
-		{Key: "email", Label: "Email", Placeholder: "you@company.com", Required: true,
-			Help: "The email you sign in to Atlassian with."},
+			Help: "Your Jira address."},
+		{Key: "data_center", Label: "Data Center", Kind: Bool, Default: "no",
+			Help: "yes for a Jira your company runs itself (Data Center or Server, 8.14 or later); no for Jira Cloud."},
+		{Key: "email", Label: "Email", Placeholder: "you@company.com",
+			Help: "Jira Cloud: the email you sign in to Atlassian with. Data Center: leave it empty."},
 		{Key: "api_token", Label: "API token", Kind: Secret, Required: true, Env: "JIRA_API_TOKEN", Placeholder: "paste your Atlassian API token",
-			Help: "A classic API token: id.atlassian.com → Security → Create API token (not \"with scopes\")."},
+			Help: "Jira Cloud: a classic API token, id.atlassian.com → Security → Create API token (not \"with scopes\"). Data Center: a personal access token, your profile → Personal Access Tokens."},
 		{Key: "jql", Label: "JQL", Default: DefaultJQL,
 			Help: "Which issues to show. Default: assigned to me and not done."},
 		intervalField,
@@ -205,7 +207,11 @@ var jiraType = Type{
 		if s.Str("jql") == "" {
 			return nil, errors.New("JQL can't be empty")
 		}
-		return &Jira{BaseURL: url, Email: s.Str("email"), Token: s.Str("api_token"), JQL: s.Str("jql")}, nil
+		dc := s.Bool("data_center")
+		if !dc && s.Str("email") == "" {
+			return nil, errors.New("the email is required for Jira Cloud (for a Jira your company runs, set Data Center to yes)")
+		}
+		return &Jira{BaseURL: url, Email: s.Str("email"), Token: s.Str("api_token"), JQL: s.Str("jql"), DataCenter: dc}, nil
 	},
 }
 

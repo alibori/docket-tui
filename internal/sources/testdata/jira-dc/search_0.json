@@ -1,0 +1,13 @@
+{
+  "startAt": 0, "maxResults": 2, "total": 3,
+  "issues": [
+    {
+      "id": "10001", "key": "PROJ-1",
+      "fields": {"summary": "Fix login redirect loop", "status": {"name": "In Progress", "statusCategory": {"key": "indeterminate"}}, "priority": {"name": "High"}, "duedate": "2026-12-20", "updated": "2026-12-16T10:15:30.000+0100", "customfield_10021": null}
+    },
+    {
+      "id": "10002", "key": "PROJ-2",
+      "fields": {"summary": "Export invoices as CSV", "status": {"name": "To Do", "statusCategory": {"key": "new"}}, "priority": {"name": "Medium"}, "duedate": null, "updated": "2026-12-15T09:00:00.000+0100", "customfield_10021": null}
+    }
+  ]
+}

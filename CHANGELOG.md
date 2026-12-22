@@ -9,6 +9,9 @@ before 1.0, a minor version may change behaviour.
 - GitHub sources also show the open issues assigned to you, in the Issues
   tab, due when their milestone is. On by default: set `issues = false` in
   the source's settings to leave them out.
+- Jira sources work with Jira Data Center and Server (8.14 or later): set
+  Data Center to yes and use a personal access token. The email is now only
+  required for Jira Cloud.
 
 ## 0.6.1
 

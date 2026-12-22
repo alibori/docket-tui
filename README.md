@@ -64,7 +64,7 @@ make lint         # golangci-lint v2, settings in .golangci.yml
 
 | Type        | Shows                                                               | Tab    |
 | ----------- | ------------------------------------------------------------------- | ------ |
-| `jira`      | Jira Cloud issues matched by a JQL search                           | Issues |
+| `jira`      | Jira Cloud or Data Center issues matched by a JQL search                           | Issues |
 | `github`    | pull requests waiting for your review, your own, and issues assigned to you | Code, Issues |
 | `bitbucket` | Bitbucket Cloud pull requests waiting for your review, and your own | Code   |
 | `imap`      | your unread mail, from any IMAP server                              | Inbox  |
