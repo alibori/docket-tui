@@ -74,6 +74,9 @@ make lint         # golangci-lint v2, settings in .golangci.yml
 You can have several of one type. Tokens are kept in the OS keyring, never in
 the config file.
 
+Mail is read with a beta IMAP library (`go-imap` v2); if your server
+misbehaves, please [open an issue](https://github.com/alibori/docket-tui/issues).
+
 ## Main keys
 
 | Key                 | Action                                              |

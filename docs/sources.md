@@ -92,6 +92,12 @@ only offers them with 2-step verification on). The password is kept in the
 OS keyring. Connections are always encrypted: TLS from the start, or
 STARTTLS on port 143.
 
+docket talks IMAP through `go-imap` v2, which is still a beta (see
+[design](design.md#mail) for why). The tests run the real protocol against an
+in-memory server, but a server with unusual replies may trip it: if a mail
+source fails, the footer names it and the log has the details; please open
+an issue with them.
+
 **Gmail without app passwords** (many work accounts): sign in with the
 browser, through an OAuth client that you or your company registers with
 Google. docket has none of its own. This is **experimental**: it has only been
