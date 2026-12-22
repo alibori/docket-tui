@@ -121,21 +121,26 @@ It works for any server that takes `XOAUTH2`, Gmail included. Servers with a
 self-signed certificate don't work.
 
 It lists the unread mail of one mailbox (at most the newest 100), and checks
-at start, on `r` and every `interval_minutes`. The side panel, or `enter`,
-shows the mail as plain text (the first 1 MB of it) with the names of its
-attachments. Reading a mail in docket doesn't mark it read.
+at start, on `r` and every `interval_minutes`. Unread mails of one thread are
+one item, as in Gmail, titled with the newest one's subject and how many are
+unread, like `Re: Plan (3)`; a new reply brings back a thread you dismissed.
+Threads are found by the mails' `References` and `In-Reply-To` headers, not
+by subject. The side panel, or `enter`, shows the whole thread from this
+mailbox, read mails too (its newest 20), as plain text (the first 1 MB of
+each mail) with the names of attachments. Reading a mail in docket doesn't
+mark it read.
 
 docket changes the mailbox only on these keys:
 
-- `I` marks the mail read.
+- `I` marks the whole thread read.
 - `D` opens your editor (`$VISUAL`, else `$EDITOR`, else `vi`; one with its
   own window needs its wait option, like `code --wait`) with the mail quoted.
-  Save and quit, and the reply is saved in your drafts folder, to the sender
-  only and in the same thread. docket **never sends it**: do that in your mail
+  Save and quit, and the reply to the thread's newest unread mail is saved in
+  your drafts folder, to its sender only and in the same thread. docket **never sends it**: do that in your mail
   app. An unchanged or empty file saves nothing. If the draft can't be saved,
   your text stays in a file that the footer names.
-- `#` moves that one mail to the trash, without asking. `u` doesn't bring it
-  back: move it back in your mail app. Servers that can't move a single mail
+- `#` moves the whole thread to the trash, read mails too, without asking. `u` doesn't bring it
+  back: move it back in your mail app. Servers that can't move mails
   safely (without `MOVE` or `UIDPLUS`) are refused.
 - `L` (Gmail only) adds a label you already have to the thread: to all of its
   mails in this mailbox, read ones too. Type the label's whole name, in
@@ -143,7 +148,6 @@ docket changes the mailbox only on these keys:
   a mail has.
 
 No AI reads this mail, so docket can't tell which ones need you: they show
-in the Inbox, not the Agenda. Each mail is shown on its own rather than as a
-thread, docket doesn't write replies for you, and `o` has no link to open.
+in the Inbox, not the Agenda. docket doesn't write replies for you, and `o` has no link to open.
 For those, have an AI read it: see
 [Mail with an AI](command-sources.md#mail-with-an-ai).

@@ -21,7 +21,7 @@
 | `D`            | message: draft a reply (saved as a draft, never sent), if its source can; for IMAP mail you write it in your editor |
 | `I`            | message: mark as read at the source, if it can   |
 | `L`            | Gmail over IMAP: label the thread                |
-| `#`            | IMAP mail: move to the trash                     |
+| `#`            | IMAP mail: move the thread to the trash          |
 | `e`            | in a message thread: expand / fold older messages |
 | `r` / `R`      | refresh / also on-demand sources (like mail read by an AI) |
 | `/`            | search titles, statuses, sources and mail (enter keeps it, esc clears it) |

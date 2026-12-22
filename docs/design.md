@@ -232,8 +232,14 @@ a choice someone might later undo.
   own editor, since a one-line prompt is no place for a letter. A source whose
   replies the user writes implements `Quoter`; for the others `D` asks for
   instructions.
-- **Deleting is a move to the trash, one mail at a time**: other mails of its
-  thread may not be on screen. Without `MOVE` and `UIDPLUS` it is refused,
+- **Mail is grouped by thread, as Gmail does**: one item per thread of unread
+  mails, named by its newest mail, so a new reply shows a dismissed thread
+  again. Threads come from `References`/`In-Reply-To` only: Gmail's
+  `X-GM-THRID` isn't read by the IMAP library, and grouping by subject joins
+  unrelated "Invoice" mails. `I`, `#` and `L` act on the whole thread in the
+  mailbox (read mails too), like Gmail's conversation actions; the details
+  show it all, so nothing is changed unseen.
+- **Deleting is a move to the trash**, of the whole thread. Without `MOVE` and `UIDPLUS` it is refused,
   because the plain `EXPUNGE` left also purges every other mail flagged as
   deleted. The trash and drafts folders are found by the role the server gives
   them (their names are translated), else by name.

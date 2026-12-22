@@ -18,7 +18,7 @@ The aim is to keep the trackers and the mailbox closed: you read things in
 docket and only open the browser (`o`) to act. It never changes anything in
 your sources, except for messages, and there only when you press the key:
 `D` saves a reply draft (never sent), `I` marks as read, `L` adds a Gmail
-label and `#` moves a mail to the trash.
+label and `#` moves a mail thread to the trash.
 `docket --demo` shows made-up items if you want to look around first.
 
 > **Early days:** docket is new and has had little use beyond its author's own

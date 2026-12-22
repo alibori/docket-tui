@@ -331,7 +331,7 @@ func TestIMAPLabel(t *testing.T) {
 	folder(t, user, "Work")
 	folder(t, user, "Bin", imap.MailboxAttrTrash)
 	folder(t, user, "[Gmail]/Odd")
-	ref := refOf(t, src, "Two")
+	ref := refOf(t, src, "Three (3)")
 	if _, ok := LabelerOf(src); ok {
 		t.Error("a server without labels offers them")
 	}
@@ -347,11 +347,92 @@ func TestIMAPLabel(t *testing.T) {
 	if err := src.Label(ctx, ref, "work"); err != nil {
 		t.Fatal(err)
 	}
-	if got := subjects(t, src, "Work"); got != "One, Three, Two" {
-		t.Errorf("labelled: %s", got)
+	if got := mailCount(t, src, "Work"); got != 3 {
+		t.Errorf("labelled: %d mails", got)
 	}
-	if got := subjects(t, src, "INBOX"); got != "One, Other, Three, Two" {
+	if got := subjects(t, src, "INBOX"); got != "Other, Three (3)" {
 		t.Errorf("inbox after: %s", got)
+	}
+}
+
+// threadMails are a read mail, two unread replies to it (linked only through
+// it) and an unrelated unread mail, oldest first.
+var threadMails = []string{
+	threadMail("Plan", "a@x", ""),
+	threadMail("Re: Plan", "b@x", "In-Reply-To: <a@x>\nReferences: <a@x>\n"),
+	threadMail("Other", "aa@x", ""),
+	threadMail("Re: Plan", "c@x", "In-Reply-To: <a@x>\nReferences: <a@x>\n"),
+}
+
+// fakeThread serves threadMails, the first one read.
+func fakeThread(t *testing.T) (IMAP, *fakeUser) {
+	t.Helper()
+	src, user := fakeIMAP(t, false, threadMails...)
+	err := src.in(context.Background(), false, func(c *imapclient.Client, _ uint32) error {
+		return c.Store(imap.UIDSetNum(1), &imap.StoreFlags{Op: imap.StoreFlagsAdd, Silent: true, Flags: []imap.Flag{imap.FlagSeen}}, nil).Close()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return src, user
+}
+
+// mailCount is how many mails, read or not, a mailbox holds.
+func mailCount(t *testing.T, src IMAP, mailbox string) int {
+	t.Helper()
+	src.Mailbox = mailbox
+	n := 0
+	err := src.in(context.Background(), true, func(c *imapclient.Client, _ uint32) error {
+		found, err := c.UIDSearch(&imap.SearchCriteria{}, nil).Wait()
+		n = len(found.AllUIDs())
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// Unread mails of one thread are one item, as in Gmail; its details show the
+// whole thread, and I and # act on all of it.
+func TestIMAPThreads(t *testing.T) {
+	ctx := context.Background()
+	src, _ := fakeThread(t)
+	items, err := src.Fetch(ctx, time.Time{})
+	if err != nil || len(items) != 2 {
+		t.Fatalf("items = %+v, %v", items, err)
+	}
+	thread := items[0] // its newest mail is the newest of all
+	if thread.Title != "Re: Plan (2)" || thread.Ref != refOf(t, src, "Re: Plan (2)") || !strings.HasSuffix(thread.Ref, ".4") ||
+		thread.Detail != "From: Bo <bo@example.com>\nSubject: Re: Plan" || items[1].Title != "Other" {
+		t.Errorf("items = %+v", items)
+	}
+
+	d, err := src.Details(ctx, thread.Ref)
+	if err != nil || len(d.Comments) != 3 || d.Total != 3 {
+		t.Fatalf("details = %+v, %v", d, err)
+	}
+	if c := d.Comments; c[0].Unread || !c[1].Unread || !c[2].Unread || !c[0].When.Before(c[2].When) {
+		t.Errorf("thread = %+v", c)
+	}
+	if quote, err := src.Quote(ctx, thread.Ref); err != nil || strings.Count(quote, "wrote:") != 1 {
+		t.Errorf("quote = %q, %v", quote, err)
+	}
+
+	if err := src.MarkRead(ctx, thread.Ref); err != nil {
+		t.Fatal(err)
+	}
+	if got := subjects(t, src, "INBOX"); got != "Other" {
+		t.Errorf("after I: %s", got)
+	}
+
+	src, user := fakeThread(t)
+	folder(t, user, "Trash", imap.MailboxAttrTrash)
+	if err := src.Delete(ctx, refOf(t, src, "Re: Plan (2)")); err != nil {
+		t.Fatal(err)
+	}
+	if in, trash := mailCount(t, src, "INBOX"), mailCount(t, src, "Trash"); in != 1 || trash != 3 {
+		t.Errorf("after #: %d in the inbox, %d in the trash", in, trash)
 	}
 }
 

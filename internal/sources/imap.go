@@ -188,21 +188,31 @@ func (s IMAP) Fetch(ctx context.Context, _ time.Time) ([]model.Item, error) {
 			slog.Warn("imap: only the newest unread mails are listed", "mailbox", s.Mailbox, "unread", n, "listed", maxMails)
 			uids = uids[n-maxMails:]
 		}
-		msgs, err := c.Fetch(imap.UIDSetNum(uids...), &imap.FetchOptions{UID: true, Envelope: true, InternalDate: true}).Collect()
+		heads, err := mailHeads(c, uids...)
 		if err != nil {
 			return fmt.Errorf("list unread mail: %w", err)
 		}
-		for _, m := range msgs {
-			if m.Envelope == nil {
-				continue
-			}
+		for _, thread := range threads(heads) {
+			last := thread[len(thread)-1]
 			// UIDs only mean something together with the mailbox's validity.
-			id := fmt.Sprintf("%d.%d", validity, m.UID)
-			subject := cmp.Or(oneLine(m.Envelope.Subject), "(no subject)")
+			// The newest mail names the item, so a new reply shows it again
+			// even if it was dismissed.
+			id := fmt.Sprintf("%d.%d", validity, last.uid)
+			subject := cmp.Or(oneLine(last.env.Subject), "(no subject)")
+			title := subject
+			if len(thread) > 1 {
+				title += fmt.Sprintf(" (%d)", len(thread))
+			}
+			var from []string
+			for _, h := range thread {
+				if a := addresses(h.env.From); a != "" && !slices.Contains(from, a) {
+					from = append(from, a)
+				}
+			}
 			items = append(items, model.Item{
-				ID: id, Ref: id, Kind: model.KindMessage, Title: subject,
-				UpdatedAt: m.InternalDate,
-				Detail:    "From: " + addresses(m.Envelope.From) + "\nSubject: " + subject,
+				ID: id, Ref: id, Kind: model.KindMessage, Title: title,
+				UpdatedAt: last.at,
+				Detail:    "From: " + strings.Join(from, ", ") + "\nSubject: " + subject,
 			})
 		}
 		return nil
@@ -214,7 +224,10 @@ func (s IMAP) Fetch(ctx context.Context, _ time.Time) ([]model.Item, error) {
 	return items, nil
 }
 
-// Details reads one mail, without marking it read.
+// maxThread is how many of a thread's newest mails Details reads.
+const maxThread = 20
+
+// Details reads the thread of one mail, oldest first, without marking it read.
 func (s IMAP) Details(ctx context.Context, ref string) (Details, error) {
 	var d Details
 	err := s.in(ctx, true, func(c *imapclient.Client, validity uint32) error {
@@ -222,45 +235,73 @@ func (s IMAP) Details(ctx context.Context, ref string) (Details, error) {
 		if err != nil {
 			return err
 		}
-		body := &imap.FetchItemBodySection{Peek: true, Partial: &imap.SectionPartial{Size: maxMailRead}}
-		msgs, err := c.Fetch(imap.UIDSetNum(uid), &imap.FetchOptions{UID: true, Envelope: true, Flags: true, InternalDate: true,
-			BodySection: []*imap.FetchItemBodySection{body}}).Collect()
+		uids, err := threadUIDs(c, uid)
 		if err != nil {
-			return fmt.Errorf("read the mail: %w", err)
+			return err
 		}
-		if len(msgs) == 0 || msgs[0].Envelope == nil || len(msgs[0].BodySection) == 0 {
+		msgs, err := readMails(c, uids...)
+		if err != nil {
+			return err
+		}
+		i := slices.IndexFunc(msgs, func(m *imapclient.FetchMessageBuffer) bool { return m.UID == uid })
+		if i < 0 {
 			return errMailGone
 		}
-		m := msgs[0]
-		text := mailText(m.BodySection[0].Bytes)
-		if to := addresses(slices.Concat(m.Envelope.To, m.Envelope.Cc)); to != "" {
-			text = "To: " + to + "\n\n" + text
-		}
-		d = Details{
-			Fields: [][2]string{{"Subject", model.Clean(cmp.Or(oneLine(m.Envelope.Subject), "(no subject)"), false)}},
-			Comments: []Comment{{
-				Author: model.Clean(addresses(m.Envelope.From), false), When: m.InternalDate,
-				Text: model.ClipRunes(model.Clean(text, true), maxBody), Unread: !slices.Contains(m.Flags, imap.FlagSeen),
-			}},
-			Total: 1,
+		d = Details{Fields: [][2]string{{"Subject", model.Clean(cmp.Or(oneLine(msgs[i].Envelope.Subject), "(no subject)"), false)}}, Total: len(msgs)}
+		for _, m := range msgs[max(0, len(msgs)-maxThread):] {
+			d.Comments = append(d.Comments, mailComment(m))
 		}
 		return nil
 	})
 	return d, err
 }
 
-// MarkRead sets the \Seen flag of one mail.
+// readMails reads the mails that are still there, oldest first, without
+// marking them read.
+func readMails(c *imapclient.Client, uids ...imap.UID) ([]*imapclient.FetchMessageBuffer, error) {
+	body := &imap.FetchItemBodySection{Peek: true, Partial: &imap.SectionPartial{Size: maxMailRead}}
+	msgs, err := c.Fetch(imap.UIDSetNum(uids...), &imap.FetchOptions{UID: true, Envelope: true, Flags: true, InternalDate: true,
+		BodySection: []*imap.FetchItemBodySection{body}}).Collect()
+	if err != nil {
+		return nil, fmt.Errorf("read the mail: %w", err)
+	}
+	msgs = slices.DeleteFunc(msgs, func(m *imapclient.FetchMessageBuffer) bool { return m.Envelope == nil || len(m.BodySection) == 0 })
+	slices.SortStableFunc(msgs, func(a, b *imapclient.FetchMessageBuffer) int {
+		return cmp.Or(a.InternalDate.Compare(b.InternalDate), cmp.Compare(a.UID, b.UID))
+	})
+	return msgs, nil
+}
+
+// mailComment is one mail as a message of its thread.
+func mailComment(m *imapclient.FetchMessageBuffer) Comment {
+	text := mailText(m.BodySection[0].Bytes)
+	if to := addresses(slices.Concat(m.Envelope.To, m.Envelope.Cc)); to != "" {
+		text = "To: " + to + "\n\n" + text
+	}
+	return Comment{
+		Author: model.Clean(addresses(m.Envelope.From), false), When: m.InternalDate,
+		Text: model.ClipRunes(model.Clean(text, true), maxBody), Unread: !slices.Contains(m.Flags, imap.FlagSeen),
+	}
+}
+
+// MarkRead sets the \Seen flag of every mail of a mail's thread, as Gmail
+// marks a whole conversation read.
 func (s IMAP) MarkRead(ctx context.Context, ref string) error {
 	return s.in(ctx, false, func(c *imapclient.Client, validity uint32) error {
 		uid, err := mailUID(ref, validity)
 		if err != nil {
 			return err
 		}
-		return c.Store(imap.UIDSetNum(uid), &imap.StoreFlags{Op: imap.StoreFlagsAdd, Silent: true, Flags: []imap.Flag{imap.FlagSeen}}, nil).Close()
+		uids, err := threadUIDs(c, uid)
+		if err != nil {
+			return err
+		}
+		return c.Store(imap.UIDSetNum(uids...), &imap.StoreFlags{Op: imap.StoreFlagsAdd, Silent: true, Flags: []imap.Flag{imap.FlagSeen}}, nil).Close()
 	})
 }
 
-// Delete moves one mail to the trash; the server empties that in its own time.
+// Delete moves every mail of a mail's thread to the trash, as Gmail does
+// with a conversation; the server empties that in its own time.
 func (s IMAP) Delete(ctx context.Context, ref string) error {
 	return s.in(ctx, false, func(c *imapclient.Client, validity uint32) error {
 		uid, err := mailUID(ref, validity)
@@ -276,7 +317,11 @@ func (s IMAP) Delete(ctx context.Context, ref string) error {
 		if err != nil {
 			return err
 		}
-		if _, err := c.Move(imap.UIDSetNum(uid), trash).Wait(); err != nil {
+		uids, err := threadUIDs(c, uid)
+		if err != nil {
+			return err
+		}
+		if _, err := c.Move(imap.UIDSetNum(uids...), trash).Wait(); err != nil {
 			return fmt.Errorf("move the mail to %q: %w", trash, err)
 		}
 		return nil
@@ -285,11 +330,25 @@ func (s IMAP) Delete(ctx context.Context, ref string) error {
 
 // Quote is the text a reply to one mail starts from: the mail, quoted.
 func (s IMAP) Quote(ctx context.Context, ref string) (string, error) {
-	d, err := s.Details(ctx, ref)
+	var mail Comment
+	err := s.in(ctx, true, func(c *imapclient.Client, validity uint32) error {
+		uid, err := mailUID(ref, validity)
+		if err != nil {
+			return err
+		}
+		msgs, err := readMails(c, uid)
+		if err != nil {
+			return err
+		}
+		if len(msgs) == 0 {
+			return errMailGone
+		}
+		mail = mailComment(msgs[0])
+		return nil
+	})
 	if err != nil {
 		return "", err
 	}
-	mail := d.Comments[0]
 	_, text, ok := strings.Cut(mail.Text, "\n\n") // past Details' "To:" line
 	if !ok || !strings.HasPrefix(mail.Text, "To: ") {
 		text = mail.Text
@@ -484,6 +543,7 @@ func folders(c *imapclient.Client) ([]*imap.ListData, error) {
 // mailHead is what links a mail to the others of its thread.
 type mailHead struct {
 	uid  imap.UID
+	at   time.Time // when it arrived
 	env  *imap.Envelope
 	refs []string // the ids of the mails before it, oldest first
 }
@@ -492,7 +552,7 @@ var errMailGone = errors.New("this mail is no longer in the mailbox: press r to 
 
 // mailHeads reads the heads of the mails that are still there.
 func mailHeads(c *imapclient.Client, uids ...imap.UID) ([]mailHead, error) {
-	msgs, err := c.Fetch(imap.UIDSetNum(uids...), &imap.FetchOptions{UID: true, Envelope: true, BodySection: []*imap.FetchItemBodySection{
+	msgs, err := c.Fetch(imap.UIDSetNum(uids...), &imap.FetchOptions{UID: true, Envelope: true, InternalDate: true, BodySection: []*imap.FetchItemBodySection{
 		{Peek: true, Specifier: imap.PartSpecifierHeader, HeaderFields: []string{"References"}}}}).Collect()
 	if err != nil {
 		return nil, fmt.Errorf("read the mail's headers: %w", err)
@@ -502,7 +562,7 @@ func mailHeads(c *imapclient.Client, uids ...imap.UID) ([]mailHead, error) {
 		if m.Envelope == nil {
 			continue
 		}
-		h := mailHead{uid: m.UID, env: m.Envelope}
+		h := mailHead{uid: m.UID, at: m.InternalDate, env: m.Envelope}
 		if len(m.BodySection) > 0 {
 			if e, _ := message.Read(bytes.NewReader(m.BodySection[0].Bytes)); e != nil {
 				h.refs, _ = (&mail.Header{Header: e.Header}).MsgIDList("References") // the ones before a broken one
@@ -514,6 +574,54 @@ func mailHeads(c *imapclient.Client, uids ...imap.UID) ([]mailHead, error) {
 		out = append(out, h)
 	}
 	return out, nil
+}
+
+// threads groups mails into the threads they belong to: two mails are in one
+// if either names the other, or both name the same earlier one, which may be
+// missing. Each thread is oldest first.
+// ponytail: by headers only, not by subject or Gmail's X-GM-THRID (which the
+// IMAP library doesn't read), so a mail app that drops References splits a
+// thread.
+func threads(heads []mailHead) [][]mailHead {
+	root := make([]int, len(heads)) // union-find over heads
+	for i := range root {
+		root[i] = i
+	}
+	find := func(i int) int {
+		for root[i] != i {
+			i = root[i]
+		}
+		return i
+	}
+	seen := map[string]int{} // message id → a head that names it
+	for i, h := range heads {
+		for _, id := range slices.Concat(h.refs, h.env.InReplyTo, []string{h.env.MessageID}) {
+			if id == "" {
+				continue
+			}
+			if j, ok := seen[id]; ok {
+				root[find(i)] = find(j)
+			} else {
+				seen[id] = i
+			}
+		}
+	}
+	byRoot := map[int][]mailHead{}
+	var order []int
+	for i, h := range heads {
+		r := find(i)
+		if byRoot[r] == nil {
+			order = append(order, r)
+		}
+		byRoot[r] = append(byRoot[r], h)
+	}
+	out := make([][]mailHead, 0, len(order))
+	for _, r := range order {
+		t := byRoot[r]
+		slices.SortStableFunc(t, func(a, b mailHead) int { return cmp.Or(a.at.Compare(b.at), cmp.Compare(a.uid, b.uid)) })
+		out = append(out, t)
+	}
+	return out
 }
 
 // maxRefs is how many earlier mails of a thread are looked for.
