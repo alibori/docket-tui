@@ -235,13 +235,18 @@ func (s IMAP) Details(ctx context.Context, ref string) (Details, error) {
 		if err != nil {
 			return err
 		}
-		uids, err := threadUIDs(c, uid)
+		// The mail first: when finding its thread fails or takes too long,
+		// which closes the connection, it is still shown.
+		msgs, err := readMails(c, uid)
 		if err != nil {
 			return err
 		}
-		msgs, err := readMails(c, uids...)
-		if err != nil {
-			return err
+		if uids, err := threadUIDs(c, uid); err != nil {
+			slog.Warn("imap: showing the mail without its thread", "err", err)
+		} else if thread, err := readMails(c, uids...); err != nil {
+			slog.Warn("imap: showing the mail without its thread", "err", err)
+		} else {
+			msgs = thread
 		}
 		i := slices.IndexFunc(msgs, func(m *imapclient.FetchMessageBuffer) bool { return m.UID == uid })
 		if i < 0 {
@@ -642,18 +647,29 @@ func threadUIDs(c *imapclient.Client, uid imap.UID) ([]imap.UID, error) {
 		ids = append(ids[:1:1], ids[n-maxRefs+1:]...)
 	}
 	ids = slices.DeleteFunc(append(ids, heads[0].env.MessageID), func(id string) bool { return id == "" })
-	found := []imap.UID{uid}
-	for _, id := range ids {
+	if len(ids) == 0 { // an empty search would match every mail
+		return []imap.UID{uid}, nil
+	}
+	// One search for all ids: Gmail reads the whole mailbox for each search
+	// by header, so one per id took minutes.
+	var want imap.SearchCriteria
+	for i, id := range ids {
 		has := func(field string) imap.SearchCriteria {
 			return imap.SearchCriteria{Header: []imap.SearchCriteriaHeaderField{{Key: field, Value: id}}}
 		}
-		res, err := c.UIDSearch(&imap.SearchCriteria{Or: [][2]imap.SearchCriteria{{has("Message-ID"),
-			{Or: [][2]imap.SearchCriteria{{has("References"), has("In-Reply-To")}}}}}}, nil).Wait()
-		if err != nil {
-			return nil, fmt.Errorf("search the thread: %w", err)
+		names := imap.SearchCriteria{Or: [][2]imap.SearchCriteria{{has("Message-ID"),
+			{Or: [][2]imap.SearchCriteria{{has("References"), has("In-Reply-To")}}}}}}
+		if i == 0 {
+			want = names
+		} else {
+			want = imap.SearchCriteria{Or: [][2]imap.SearchCriteria{{want, names}}}
 		}
-		found = append(found, res.AllUIDs()...)
 	}
+	res, err := c.UIDSearch(&want, nil).Wait()
+	if err != nil {
+		return nil, fmt.Errorf("search the thread: %w", err)
+	}
+	found := append([]imap.UID{uid}, res.AllUIDs()...)
 	slices.Sort(found)
 	// A search matches parts of ids too: keep the mails that name a whole one.
 	if heads, err = mailHeads(c, slices.Compact(found)...); err != nil {

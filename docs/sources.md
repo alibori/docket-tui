@@ -127,8 +127,8 @@ unread, like `Re: Plan (3)`; a new reply brings back a thread you dismissed.
 Threads are found by the mails' `References` and `In-Reply-To` headers, not
 by subject. The side panel, or `enter`, shows the whole thread from this
 mailbox, read mails too (its newest 20), as plain text (the first 1 MB of
-each mail) with the names of attachments. Reading a mail in docket doesn't
-mark it read.
+each mail) with the names of attachments. If the thread can't be found in
+time, only the mail is shown. Reading a mail in docket doesn't mark it read.
 
 docket changes the mailbox only on these keys:
 

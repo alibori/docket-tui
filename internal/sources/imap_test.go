@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -90,6 +91,33 @@ type oauthSession struct {
 type fakeUser struct {
 	*imapmemserver.User
 	roles map[string][]imap.MailboxAttr
+	// headerSearches counts searches by header, which Gmail answers slowly;
+	// failHeaders makes them fail.
+	headerSearches atomic.Int32
+	failHeaders    atomic.Bool
+}
+
+func (s oauthSession) Search(kind imapserver.NumKind, criteria *imap.SearchCriteria, options *imap.SearchOptions) (*imap.SearchData, error) {
+	if byHeader(criteria) {
+		s.user.headerSearches.Add(1)
+		if s.user.failHeaders.Load() {
+			return nil, errors.New("search failed")
+		}
+	}
+	return s.SessionIMAP4rev2.Search(kind, criteria, options)
+}
+
+// byHeader tells whether a search looks at a header.
+func byHeader(c *imap.SearchCriteria) bool {
+	if len(c.Header) > 0 {
+		return true
+	}
+	for _, or := range c.Or {
+		if byHeader(&or[0]) || byHeader(&or[1]) {
+			return true
+		}
+	}
+	return slices.ContainsFunc(c.Not, func(n imap.SearchCriteria) bool { return byHeader(&n) })
 }
 
 func (s oauthSession) List(w *imapserver.ListWriter, _ string, _ []string, options *imap.ListOptions) error {
@@ -433,6 +461,32 @@ func TestIMAPThreads(t *testing.T) {
 	}
 	if in, trash := mailCount(t, src, "INBOX"), mailCount(t, src, "Trash"); in != 1 || trash != 3 {
 		t.Errorf("after #: %d in the inbox, %d in the trash", in, trash)
+	}
+}
+
+// A thread is looked for in one search, however many mails a reply names:
+// Gmail reads the whole mailbox for each one. When that search fails, the
+// details still show the mail.
+func TestIMAPThreadSearch(t *testing.T) {
+	ctx := context.Background()
+	src, user := fakeIMAP(t, false,
+		threadMail("One", "a@x", ""),
+		threadMail("Two", "b@x", "References: <a@x>\n"),
+		threadMail("Three", "c@x", "References: <a@x> <b@x>\n"),
+		threadMail("Re: One", "d@x", "References: <a@x> <b@x> <c@x> <gone1@x> <gone2@x>\n"))
+	ref := refOf(t, src, "Re: One (4)")
+	user.headerSearches.Store(0)
+	if d, err := src.Details(ctx, ref); err != nil || len(d.Comments) != 4 {
+		t.Fatalf("details = %+v, %v", d, err)
+	}
+	if n := user.headerSearches.Load(); n != 1 {
+		t.Errorf("%d searches for the thread, want 1", n)
+	}
+
+	user.failHeaders.Store(true)
+	d, err := src.Details(ctx, ref)
+	if err != nil || len(d.Comments) != 1 || !strings.Contains(d.Comments[0].Text, "Hello") {
+		t.Errorf("details without the thread = %+v, %v", d, err)
 	}
 }
 

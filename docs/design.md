@@ -241,6 +241,10 @@ a choice someone might later undo.
   unrelated "Invoice" mails. `I`, `#` and `L` act on the whole thread in the
   mailbox (read mails too), like Gmail's conversation actions; the details
   show it all, so nothing is changed unseen.
+- **A thread is found in one search**, all its ids ORed: Gmail doesn't index
+  header searches and reads the whole mailbox for each, so one search per id
+  ran past the time limit. If finding the thread fails, the details show the
+  mail alone rather than an error: reading it matters more than its thread.
 - **Deleting is a move to the trash**, of the whole thread. Without `MOVE` and `UIDPLUS` it is refused,
   because the plain `EXPUNGE` left also purges every other mail flagged as
   deleted. The trash and drafts folders are found by the role the server gives
