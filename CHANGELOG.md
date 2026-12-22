@@ -3,7 +3,7 @@
 All notable changes. Versions follow [Semantic Versioning](https://semver.org);
 before 1.0, a minor version may change behaviour.
 
-## Unreleased
+## 0.7.0
 
 ### Added
 - GitHub sources also show the open issues assigned to you, in the Issues
