@@ -3,6 +3,12 @@
 All notable changes. Versions follow [Semantic Versioning](https://semver.org);
 before 1.0, a minor version may change behaviour.
 
+## Unreleased
+
+### Added
+- The Day view of today has a Next dues section, below Due today: the work
+  due in the next 7 days, by date. Meetings stay in the Calendar.
+
 ## 0.7.0
 
 ### Added

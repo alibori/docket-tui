@@ -21,8 +21,9 @@ type section struct {
 }
 
 // daySections groups the focused day's items. Today starts with what the
-// user picked, which is then in no other section, then the day's meetings. Overdue and "No due date"
-// only appear when the focused day is today; of the undated items only
+// user picked, which is then in no other section, then the day's meetings.
+// Overdue, "Next dues" (work due in the next 7 days, by date) and "No due
+// date" only appear when the focused day is today; of the undated items only
 // those that need you or are under way, so hundreds of backlog issues
 // don't bury the day. The rest are counted, with the tab they are in.
 func (m Model) daySections() []section {
@@ -31,8 +32,9 @@ func (m Model) daySections() []section {
 		events, due := splitEvents(m.dueOn(vis, m.cursor))
 		return []section{{title: "Calendar", items: events}, {title: "Due this day", items: due, empty: "Nothing due."}}
 	}
-	var overdue, today, undated []model.Item
+	var overdue, today, next, undated []model.Item
 	left := map[tabKind]int{}
+	week := model.StartOfDay(m.now).AddDate(0, 0, 8)
 	for _, it := range vis {
 		if _, ok := m.picks[it.ID]; ok {
 			continue
@@ -42,6 +44,10 @@ func (m Model) daySections() []section {
 			overdue = append(overdue, it)
 		case model.Today:
 			today = append(today, it)
+		case model.ThisWeek, model.ThisMonth, model.Later:
+			if it.Kind != model.KindEvent && it.Due.Before(week) {
+				next = append(next, it)
+			}
 		case model.Unscheduled:
 			if needsMe(m, it) || inProgress(m, it) {
 				undated = append(undated, it)
@@ -53,6 +59,7 @@ func (m Model) daySections() []section {
 	sortItems(overdue)
 	sortItems(today)
 	sortItems(undated)
+	slices.SortStableFunc(next, func(a, b model.Item) int { return a.Due.Compare(*b.Due) })
 	events, today := splitEvents(today)
 	picked, note := m.picked()
 	return []section{
@@ -60,6 +67,7 @@ func (m Model) daySections() []section {
 		{title: "Calendar", items: events},
 		{title: "Overdue", items: overdue, alarm: true},
 		{title: "Due today", items: today, empty: "Nothing due."},
+		{title: "Next dues", items: next},
 		{title: "No due date", items: undated, more: leftOut(left)},
 	}
 }
@@ -137,7 +145,7 @@ func (m Model) dayView(w, h int) string {
 	}
 	var secs []section
 	for _, s := range m.daySections() {
-		if len(s.items) > 0 || s.empty != "" || s.more != "" { // hide empty Picked / Overdue / No due date
+		if len(s.items) > 0 || s.empty != "" || s.more != "" { // hide empty Picked / Overdue / Next dues / No due date
 			secs = append(secs, s)
 		}
 	}

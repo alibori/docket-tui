@@ -17,13 +17,16 @@ a choice someone might later undo.
   fields use the text colour, so red always means "look here". Items read
   by AI are marked ✦ but keep full weight: a mail waiting for your reply
   is often what matters most. The terminal background is never painted.
-- **Day view of today** shows Picked, Calendar, Overdue, Due today and No due date (and moves
+- **Day view of today** shows Picked, Calendar, Overdue, Due today, Next dues and No due date (and moves
   on to the new day at midnight if docket is left open). Any other
   day shows only what is due that day, so the others are not repeated
   on every day. No due date lists only what needs you (see the Needs me
   filter) or is in progress, and counts the rest with the tab it is in
   ("12 more without a due date: Issues (press 2)"): a tracker's undated
-  backlog can run to hundreds of issues and would bury the day.
+  backlog can run to hundreds of issues and would bury the day. Next dues
+  lists the work (not meetings) due in the next 7 days, by date, so what is
+  coming shows up before it is due today; a rolling 7 days rather than the
+  rest of the week, which would be empty on Sundays.
 - **Events are their own kind**, shown only in the Agenda: a meeting is
   neither work assigned to you nor a message. They have their own Calendar
   section in the Day view, by time, and come first in a day of the Week

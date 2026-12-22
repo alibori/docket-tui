@@ -7,7 +7,7 @@ terminal's light or dark background and uses its font; these are dark.
 
 ### Day
 
-`d`: what is overdue, due today or needs you without a date. The panel on the right shows the selected item.
+`d`: what is overdue, due today, due in the next 7 days or needs you without a date. The panel on the right shows the selected item.
 
 ![Day](screenshots/day.png)
 

@@ -74,6 +74,13 @@ func TestKeysAndViews(t *testing.T) {
 	if strings.Contains(screen(), "Upgrade the web framework") {
 		t.Fatal("undated backlog issue in today's Day view")
 	}
+	// Next dues: work due in the next 7 days, by date; not later, not meetings.
+	expect("Next dues", "Push notification opt-in screen", "Migrate cron jobs to queue workers")
+	if s := screen(); strings.Index(s, "Next dues") > strings.Index(s, "Push notification opt-in screen") ||
+		strings.Index(s, "Push notification opt-in screen") > strings.Index(s, "Migrate cron jobs to queue workers") ||
+		strings.Contains(s, "Accessibility audit fixes") || strings.Contains(s, "Planning") {
+		t.Fatalf("Next dues wrong:\n%s", s)
+	}
 	expect("Calendar", "Team standup", "09:30–09:45") // today's meetings first
 	key("j")
 	key("j")
@@ -81,13 +88,13 @@ func TestKeysAndViews(t *testing.T) {
 	key("enter")
 	expect("Mail · needs your reply", "Received", "Read by AI", "o  browser", "esc  close")
 	key("right") // the popup moves to the next item
-	expect("Export invoices as CSV", "5 of 8")
+	expect("Export invoices as CSV", "5 of 12")
 	key("esc")
 	expect("Overdue")
 	key("G") // last, then first
-	expect("8 of 8")
+	expect("12 of 12")
 	key("g")
-	expect("1 of 8")
+	expect("1 of 12")
 
 	key("w")
 	monday := model.StartOfWeek(time.Now())
