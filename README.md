@@ -25,7 +25,7 @@ label and `#` moves a mail thread to the trash.
 > setup. Before 1.0, a minor version may change behaviour (see the
 > [changelog](CHANGELOG.md)). Bug reports are very welcome.
 
-<p align="center"><a href="docs/screenshots.md"><img src="docs/screenshots/day.png" alt="The Day view: overdue items, items due today and items without a due date, with the selected one's details on the right" width="900"></a></p>
+<p align="center"><a href="docs/screenshots.md"><img src="docs/screenshots/day.png" alt="The Day view: today's meetings, overdue items, items due today, in the next 7 days and without a due date, with the selected one's details on the right" width="900"></a></p>
 
 [More screenshots](docs/screenshots.md): every view, the details and the settings.
 
