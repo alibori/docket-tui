@@ -17,6 +17,16 @@ before 1.0, a minor version may change behaviour.
   Calendar at the top of the Day view, never as overdue. Command sources can
   send `kind = "event"` too.
 
+### Changed
+- Unread mail is grouped by thread, as Gmail does: one item per
+  conversation, named by its newest mail, so a new reply brings back a
+  dismissed thread. The details show the whole thread, and `I` and `#` act
+  on all of it.
+
+### Fixed
+- The footer keeps the Agenda's view keys (`← → day`) when a mail is
+  selected. A mail's own keys pushed them off the end.
+
 ## 0.6.1
 
 ### Changed
