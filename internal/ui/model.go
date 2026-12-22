@@ -1044,9 +1044,17 @@ func (m Model) dueOn(items []model.Item, day time.Time) []model.Item {
 	return out
 }
 
+// sortItems puts events first, by time; then the rest by priority, due date
+// and title.
 func sortItems(items []model.Item) {
 	sort.SliceStable(items, func(i, j int) bool {
 		a, b := items[i], items[j]
+		if ae, be := a.Kind == model.KindEvent, b.Kind == model.KindEvent; ae || be {
+			if ae != be {
+				return ae
+			}
+			return a.Due.Before(*b.Due) // events always have a start
+		}
 		if a.Priority != b.Priority {
 			return a.Priority > b.Priority
 		}

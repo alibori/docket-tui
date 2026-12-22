@@ -9,7 +9,7 @@ of items. Use it for anything docket has no type for.
 type = "command"
 label = "Linear"
 command = "LINEAR_TEAM=web ~/bin/linear-to-docket --mine"   # no shell: put pipes in a script
-kind = "issue"           # for items that don't say: issue, review, change or message
+kind = "issue"           # for items that don't say: issue, review, change, message or event
 interval_minutes = 0
 on_demand = false        # true for a slow or costly program, see below
 details_command = "~/bin/linear-to-docket --details"        # optional, see below
@@ -25,11 +25,11 @@ Each item:
 | ---------- | -------- | -------------------------------------------------------------- |
 | `id`       | yes      | unique and stable within the source (keeps dismissals)         |
 | `title`    | yes      | one line                                                       |
-| `kind`     |          | `issue`, `review`, `change` or `message`; decides the tab      |
+| `kind`     |          | `issue`, `review`, `change`, `message` or `event` (Agenda only); decides the tab |
 | `status`   |          | free text, e.g. `In Progress`; messages: `needs reply`, `task` |
 | `stage`    |          | `todo`, `doing` or `done` (done issues are hidden by default)  |
 | `priority` |          | 0 (none) to 5 (highest)                                        |
-| `due`      |          | ISO 8601 date or date-time                                     |
+| `due`      |          | ISO 8601 date or date-time; an event's start                   |
 | `updated`  |          | ISO 8601; the Inbox is sorted by it                            |
 | `url`      |          | `http(s)` link opened by `o`                                   |
 | `detail`   |          | longer text for the detail panel; messages start it with the lines `From: …` and `Subject: …` |

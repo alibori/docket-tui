@@ -26,7 +26,7 @@ config.toml + OS keyring ──► config.Instances ──► []sources.Instance
 | `cmd/docket`        | flags, log file, config/theme load, store open, `--print`, `--update`, quit wait |
 | `internal/proc`     | command lines and process groups                                      |
 | `internal/model`    | `Item`, kinds, stages, `Clean`/`CleanItem`, date helpers             |
-| `internal/sources`  | `Source`, `Detailer`, `Drafter`, `MailActor`, `Quoter`, `Deleter`, `Labeler`, `SignIner`; the type registry; Jira, GitHub, Bitbucket, IMAP, command, demo |
+| `internal/sources`  | `Source`, `Detailer`, `Drafter`, `MailActor`, `Quoter`, `Deleter`, `Labeler`, `SignIner`; the type registry; Jira, GitHub, Bitbucket, IMAP, ICS calendar, command, demo |
 | `internal/refresh`  | `Run`: fetch one source, store its snapshot, tell what is worth a notification                       |
 | `internal/store`    | SQLite cache: items, `dismissed` (and snoozed), `picks`, `sync`, `prefs`                     |
 | `internal/config`   | `config.toml` load/save, secrets in keyring, themes, XDG dirs, profiles |
@@ -44,7 +44,7 @@ config.toml + OS keyring ──► config.Instances ──► []sources.Instance
   successful one also forgets the dismissals of items that left, or that now
   need the user (`unhide` in `store.go`).
 - **Kinds decide tabs**, not sources: `issue` → Issues, `review`/`change` →
-  Code, `message` → Inbox; Agenda shows all.
+  Code, `message` → Inbox, `event` → only the Agenda; Agenda shows all.
 - **The registry is the single list of source types**
   (`sources/registry.go`). Config file, its comments, settings form and
   validation all derive from `Type.Fields`. Adding a type touches nothing

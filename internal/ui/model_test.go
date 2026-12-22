@@ -74,17 +74,20 @@ func TestKeysAndViews(t *testing.T) {
 	if strings.Contains(screen(), "Upgrade the web framework") {
 		t.Fatal("undated backlog issue in today's Day view")
 	}
+	expect("Calendar", "Team standup", "09:30–09:45") // today's meetings first
+	key("j")
+	key("j")
 	key("j")
 	key("enter")
 	expect("Mail · needs your reply", "Received", "Read by AI", "o  browser", "esc  close")
 	key("right") // the popup moves to the next item
-	expect("Export invoices as CSV", "3 of 6")
+	expect("Export invoices as CSV", "5 of 8")
 	key("esc")
 	expect("Overdue")
 	key("G") // last, then first
-	expect("6 of 6")
+	expect("8 of 8")
 	key("g")
-	expect("1 of 6")
+	expect("1 of 8")
 
 	key("w")
 	monday := model.StartOfWeek(time.Now())
@@ -313,12 +316,14 @@ func TestDismissUndoAndEmptyStates(t *testing.T) {
 	if !strings.Contains(screen(), "Fix login redirect loop") {
 		t.Fatal("setup: item missing")
 	}
+	do(tea.KeyPressMsg{Text: "j", Code: 'j'}) // past today's two meetings
+	do(tea.KeyPressMsg{Text: "j", Code: 'j'})
 	do(tea.KeyPressMsg{Text: "x", Code: 'x'})
 	if s := screen(); strings.Contains(s, "▌● Jira    Fix login") || !strings.Contains(s, "Dismissed “Fix login redirect loop on Safari”") {
 		t.Fatalf("after x:\n%s", s)
 	}
-	if items, _ := st.Items(); len(items) != 13 { // demo has 14
-		t.Errorf("store has %d visible items, want 13", len(items))
+	if items, _ := st.Items(); len(items) != 17 { // demo has 18
+		t.Errorf("store has %d visible items, want 17", len(items))
 	}
 	do(tea.KeyPressMsg{Text: "u", Code: 'u'})
 	if s := screen(); !strings.Contains(s, "Fix login redirect loop") || !strings.Contains(s, "Restored") {
@@ -378,6 +383,8 @@ func TestDetailsPopup(t *testing.T) {
 		t.Fatalf("panel without the full view:\n%s", s)
 	}
 	// Jira item: enter shows description and comments; the popup scrolls.
+	do(tea.KeyPressMsg{Text: "j", Code: 'j'}) // past today's two meetings
+	do(tea.KeyPressMsg{Text: "j", Code: 'j'})
 	do(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if s := screen(); !strings.Contains(s, "Description") || !strings.Contains(s, "Safari 18 get sent back") {
 		t.Fatalf("details missing:\n%s", s)
@@ -523,10 +530,10 @@ func TestPresets(t *testing.T) {
 	m, _ = m.Update(m.(Model).load())
 
 	// On by default: the Jira issue in "Done" is hidden, in the Agenda and the Jira tab.
-	if slices.Contains(titles(), "Cookie banner copy") || len(titles()) != 12 {
+	if slices.Contains(titles(), "Cookie banner copy") || len(titles()) != 16 {
 		t.Fatalf("default: %q", titles())
 	}
-	if s := ansi.Strip(m.View().Content); !strings.Contains(s, "Filters: Hide finished") || strings.Contains(s, "Agenda 12") || !strings.Contains(s, "Issues 6") {
+	if s := ansi.Strip(m.View().Content); !strings.Contains(s, "Filters: Hide finished") || strings.Contains(s, "Agenda 16") || !strings.Contains(s, "Issues 6") {
 		t.Errorf("header:\n%s", s)
 	}
 	key("f")
@@ -535,7 +542,7 @@ func TestPresets(t *testing.T) {
 	}
 	key("space") // off: everything shows
 	key("esc")
-	if len(titles()) != 13 {
+	if len(titles()) != 17 {
 		t.Errorf("all off: %d items", len(titles()))
 	}
 	toggle(0) // back on
@@ -545,7 +552,7 @@ func TestPresets(t *testing.T) {
 		want []string
 	}{
 		{1, []string{"Fix login redirect loop on Safari", "Reply to Marta about the Q1 estimate", "acme/api#412 Add rate limiting middleware", "acme/app#301 Offline sync"}},
-		{2, []string{"Export invoices as CSV", "Fix login redirect loop on Safari", "Reply to Marta about the Q1 estimate", "acme/app#301 Offline sync"}},
+		{2, []string{"Design review", "Export invoices as CSV", "Fix login redirect loop on Safari", "Reply to Marta about the Q1 estimate", "Team standup", "acme/app#301 Offline sync"}},
 		{3, []string{"Fix login redirect loop on Safari", "acme/app#301 Offline sync", "acme/web#88 Dark mode toggle"}},
 	}
 	for _, c := range agenda {
@@ -563,7 +570,7 @@ func TestPresets(t *testing.T) {
 		t.Errorf("GitHub CI failing: %q", got)
 	}
 	key("1")
-	if len(titles()) != 12 {
+	if len(titles()) != 16 {
 		t.Errorf("Agenda changed by a GitHub filter: %d", len(titles()))
 	}
 	key("2")
@@ -1050,6 +1057,8 @@ func TestDismissedPopup(t *testing.T) {
 	do(tea.KeyPressMsg{Text: "s", Code: 's'}) // a paste on the sources list, which has no inputs
 	do(tea.PasteMsg{Content: "pasted"})
 	do(tea.KeyPressMsg{Code: tea.KeyEscape})
+	do(tea.KeyPressMsg{Text: "j", Code: 'j'}) // past today's two meetings
+	do(tea.KeyPressMsg{Text: "j", Code: 'j'})
 	do(tea.KeyPressMsg{Text: "x", Code: 'x'}) // Fix login redirect loop
 	do(tea.KeyPressMsg{Text: "U", Code: 'U'})
 	if s := screen(); !strings.Contains(s, "Dismissed · 1") || !strings.Contains(s, "Fix login redirect loop") || !strings.Contains(s, "enter  bring back") {
@@ -1059,8 +1068,8 @@ func TestDismissedPopup(t *testing.T) {
 	if s := screen(); !strings.Contains(s, "Nothing dismissed.") {
 		t.Fatalf("after enter:\n%s", s)
 	}
-	if items, _ := st.Items(); len(items) != 14 {
-		t.Errorf("store has %d items, want all 14 back", len(items))
+	if items, _ := st.Items(); len(items) != 18 {
+		t.Errorf("store has %d items, want all 18 back", len(items))
 	}
 }
 
@@ -1107,10 +1116,12 @@ func TestSnooze(t *testing.T) {
 	monday := model.StartOfWeek(time.Now()).AddDate(0, 0, 7)
 
 	expect(title, "z  snooze")
+	key("j") // past today's two meetings
+	key("j")
 	key("z")
 	expect("Snoozed “" + title + "” until " + tomorrow.Format("Mon 2 Jan"))
-	if items, _ := st.Items(); len(items) != 13 {
-		t.Fatalf("%d items after z, want 13", len(items))
+	if items, _ := st.Items(); len(items) != 17 {
+		t.Fatalf("%d items after z, want 17", len(items))
 	}
 	key("u")
 	expect("Restored “" + title + "”")
@@ -1129,15 +1140,15 @@ func TestSnooze(t *testing.T) {
 	if err := st.Undismiss(m.(Model).undo[0].ID); err != nil {
 		t.Fatal(err)
 	}
-	if n := len(m.(Model).items); n != 13 {
-		t.Fatalf("%d items before midnight, want 13", n)
+	if n := len(m.(Model).items); n != 17 {
+		t.Fatalf("%d items before midnight, want 17", n)
 	}
 	_, cmd := m.Update(clockMsg(tomorrow.Add(time.Second)))
 	reloaded := false
 	if batch, ok := cmd().(tea.BatchMsg); ok {
 		for _, c := range batch {
 			if l, ok := c().(loadedMsg); ok {
-				reloaded = len(l.items) == 14
+				reloaded = len(l.items) == 18
 			}
 		}
 	}
@@ -1184,11 +1195,13 @@ func TestPicks(t *testing.T) {
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 40})
 	m, _ = m.Update(m.(Model).load())
 
+	key("j") // past today's two meetings, and the overdue issue
+	key("j")
 	key("j")
 	is("selected", selected(), marta)
 	key("p")
 	is("top", section(0), "Picked: "+marta)
-	is("overdue", section(1), "Overdue: "+login)
+	is("overdue", section(2), "Overdue: "+login)
 	is("selected after p", selected(), "Export invoices as CSV") // on to the next one, as after x
 	key("k")
 	key("p")
@@ -1505,5 +1518,39 @@ func TestEditIdleOnDemand(t *testing.T) {
 	pump(100*time.Millisecond, func() bool { return false })
 	if len(edited.started) != 0 {
 		t.Error("ran without being asked")
+	}
+}
+
+// Today's meetings have their own section, by time; an earlier day's are
+// over, not overdue; and no source tab lists them.
+func TestCalendarInDayView(t *testing.T) {
+	st, _ := store.Open(":memory:")
+	defer st.Close()
+	syncDemo(t, st)
+	var m tea.Model = New(Options{Store: st, Config: config.Config{}, Sources: func(config.Config) ([]sources.Instance, error) { return sources.DemoInstances(), nil }})
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+	m, _ = m.Update(m.(Model).load())
+
+	got := map[string][]string{}
+	for _, s := range m.(Model).daySections() {
+		for _, it := range s.items {
+			got[s.title] = append(got[s.title], it.Title)
+		}
+	}
+	if want := []string{"Team standup", "Design review"}; !slices.Equal(got["Calendar"], want) {
+		t.Errorf("Calendar = %q, want %q (all sections: %q)", got["Calendar"], want, got)
+	}
+	if slices.Contains(got["Overdue"], "Sprint retro") || slices.Contains(got["Due today"], "Team standup") {
+		t.Errorf("a meeting outside the Calendar section: %q", got)
+	}
+	for _, it := range m.(Model).items {
+		for tab := tabIssues; tab < tabCount; tab++ {
+			if it.Kind == model.KindEvent && inTab(tab, it) {
+				t.Errorf("%q is in the %s tab", it.Title, tabTitles[tab])
+			}
+		}
+	}
+	if !strings.Contains(ansi.Strip(m.View().Content), "09:30–09:45") {
+		t.Error("the standup's time isn't shown")
 	}
 }

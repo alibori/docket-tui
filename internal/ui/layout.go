@@ -28,7 +28,7 @@ var (
 // source already says it.
 func kindLabel(it model.Item) string {
 	switch it.Kind {
-	case model.KindIssue:
+	case model.KindIssue, model.KindEvent:
 		return ""
 	case model.KindReview:
 		return "review requested"

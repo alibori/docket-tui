@@ -36,7 +36,9 @@ func (m Model) detailLines(it model.Item, w int) []string {
 	if it.Kind != model.KindMessage { // a message's status is in the head: "needs your reply"
 		field("Status", it.Status)
 	}
-	if it.Due != nil {
+	if it.Due != nil && it.Kind == model.KindEvent { // its time is the status
+		field("When", it.Due.Format("Mon 2 Jan 2006"))
+	} else if it.Due != nil {
 		due := it.Due.Format("Mon 2 Jan 2006")
 		if model.BucketOf(it, m.now) == model.Overdue {
 			fields = append(fields, m.st.muted.Render(fit("Due", 10))+m.st.err.Render(due+" · overdue"))

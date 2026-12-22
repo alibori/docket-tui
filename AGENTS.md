@@ -1,7 +1,7 @@
 # docket — agent instructions
 
 docket is a terminal planner in Go: issues, code reviews and mail from
-configured sources (Jira, GitHub, IMAP mail, any JSON command), shown by day, week and month. `README.md` is a short
+configured sources (Jira, GitHub, IMAP mail, ICS calendars, any JSON command), shown by day, week and month. `README.md` is a short
 introduction; the manual and the design decisions are in `docs/`. They aren't
 loaded for you: open the ones your change touches before you plan, and update
 them in the same change.

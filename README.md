@@ -11,7 +11,7 @@ A terminal planner that shows what to work on today, this week and this
 month: issues, code reviews and messages from the sources you configure.
 It is not tied to any service: a source is any program that prints JSON
 (Linear, GitLab, your own scripts, …) or one of the built-in types, which
-today are Jira, GitHub, Bitbucket and mail over IMAP.
+today are Jira, GitHub, Bitbucket, mail over IMAP and calendars (ICS).
 None is set up for you, and you only need the ones you use.
 
 The aim is to keep the trackers and the mailbox closed: you read things in
@@ -68,6 +68,7 @@ make lint         # golangci-lint v2, settings in .golangci.yml
 | `github`    | pull requests waiting for your review, your own, and issues assigned to you | Code, Issues |
 | `bitbucket` | Bitbucket Cloud pull requests waiting for your review, and your own | Code   |
 | `imap`      | your unread mail, from any IMAP server                              | Inbox  |
+| `ics`       | the meetings of a calendar, from its secret ICS address             | Agenda |
 | `command`   | whatever a program prints as [JSON](docs/command-sources.md)        | its `kind` |
 
 You can have several of one type. Tokens are kept in the OS keyring, never in

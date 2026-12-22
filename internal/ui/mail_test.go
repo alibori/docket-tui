@@ -227,7 +227,9 @@ func TestKeptReplyPathFits(t *testing.T) {
 func TestViewHintWithMail(t *testing.T) {
 	m, _, press, screen := mailUI(t, nil)
 	*m, _ = (*m).Update(tea.WindowSizeMsg{Width: 140, Height: 40})
-	press("j") // the overdue mail
+	press("j") // past today's two meetings and the overdue issue: the overdue mail
+	press("j")
+	press("j")
 	if s := screen(); !strings.Contains(s, "Mail · needs your reply") || !strings.Contains(s, "← →  day") {
 		t.Errorf("no view keys with a mail selected:\n%s", s)
 	}

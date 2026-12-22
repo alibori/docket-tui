@@ -10,6 +10,7 @@ accounts), and they share their tab, each row labelled with its source.
 | `github`      | pull requests waiting for your review, your own, and issues assigned to you | Code, Issues |
 | `bitbucket`   | Bitbucket Cloud pull requests waiting for your review, and your own | Code |
 | `imap`        | your unread mail, from any IMAP server                 | Inbox  |
+| `ics`         | the meetings of a calendar, from its secret ICS address | Agenda |
 | `command`     | whatever a program prints as JSON, see [Command sources](command-sources.md)          | its `kind` |
 
 Every setting is in the example in [Configuration](configuration.md#settings-and-configtoml).
@@ -162,3 +163,28 @@ No AI reads this mail, so docket can't tell which ones need you: they show
 in the Inbox, not the Agenda. docket doesn't write replies for you, and `o` has no link to open.
 For those, have an AI read it: see
 [Mail with an AI](command-sources.md#mail-with-an-ai).
+
+## Calendar (`ics`)
+
+Press `s`, choose Calendar (`ics`) and paste the calendar's secret address
+in iCal format. Anyone with it can read the calendar, so it is kept in the
+keyring, like a token (or set `$DOCKET_<NAME>_URL`). Where to find it:
+
+- **Google Calendar**: settings of the calendar → Integrate calendar →
+  Secret address in iCal format.
+- **Outlook**: Settings → Calendar → Shared calendars → Publish a calendar,
+  then the ICS link.
+- **iCloud**: share the calendar as a public calendar; its `webcal://`
+  address works.
+
+docket shows the meetings from the start of last month to the end of the
+month after next, repeating ones included, in the Agenda only: today's under
+Calendar at the top of the Day view, by time, with their time and place as
+status. A meeting is never overdue; past days' just drop off the Day view.
+Cancelled meetings are left out. One source is one calendar: add one per
+calendar. docket only reads it; replying to an invitation is done in the
+calendar (`o` opens the meeting's link, if it has one).
+
+Outlook names time zones the Windows way ("Romance Standard Time"); those
+times are read as your local time, which is wrong only for a meeting set in
+another zone.

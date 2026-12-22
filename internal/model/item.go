@@ -7,16 +7,17 @@ import (
 )
 
 // Item kinds: what an item is, whichever source it comes from. Each has
-// its own tab.
+// its own tab, except events, which only the Agenda shows.
 const (
 	KindIssue   = "issue"   // work assigned to you in a tracker (Jira, Linear, …)
 	KindReview  = "review"  // someone waits for your review (a pull/merge request)
 	KindChange  = "change"  // your own open pull/merge request
 	KindMessage = "message" // a message to read (mail, …)
+	KindEvent   = "event"   // a meeting or other calendar event; Due is its start
 )
 
 // Kinds lists every kind, in tab order.
-var Kinds = []string{KindIssue, KindReview, KindChange, KindMessage}
+var Kinds = []string{KindIssue, KindReview, KindChange, KindMessage, KindEvent}
 
 // Message statuses: what a message asks of you ("" = nothing).
 const (
@@ -52,6 +53,8 @@ func (it Item) NeedsMe() bool {
 		return it.Status == AskReply
 	case KindChange:
 		return it.Priority >= 3 // failing checks or changes requested
+	case KindEvent:
+		return false // it happens whatever you do
 	}
 	return it.Priority >= 4 // High or Highest
 }

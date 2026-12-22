@@ -12,6 +12,10 @@ before 1.0, a minor version may change behaviour.
 - Jira sources work with Jira Data Center and Server (8.14 or later): set
   Data Center to yes and use a personal access token. The email is now only
   required for Jira Cloud.
+- Calendars: an `ics` source reads a calendar's secret ICS address (Google,
+  Outlook, iCloud). Its meetings show only in the Agenda, today's under
+  Calendar at the top of the Day view, never as overdue. Command sources can
+  send `kind = "event"` too.
 
 ## 0.6.1
 

@@ -17,6 +17,7 @@ dependency only when asked or needed for the change.
 | GitHub          | `github.com/google/go-github/v93`             | REST client; `golang.org/x/sync/errgroup` limits concurrent PR lookups. |
 | Jira            | stdlib `net/http` + `encoding/json`           | Jira Cloud REST v3 (`/rest/api/3/search/jql`), no client library. |
 | Bitbucket       | stdlib `net/http` + `encoding/json`           | Bitbucket Cloud REST 2.0, no client library. |
+| Calendar (ICS)  | `github.com/emersion/go-ical`                 | Parsing and repeating events (through `teambition/rrule-go`); fetched with stdlib `net/http`. |
 | Mail (IMAP)     | `github.com/emersion/go-imap/v2` (beta), `go-message` | `imapclient` for the protocol, `go-message` for MIME and charsets; tests use its `imapmemserver`. |
 | Logging         | stdlib `log/slog`, text handler to a file     | `$XDG_STATE_HOME/docket/docket.log`. |
 | Tests           | stdlib `testing`, `net/http/httptest`         | No assertion or mock libraries. Run with `-race`. |

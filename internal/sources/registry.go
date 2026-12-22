@@ -138,7 +138,7 @@ type Type struct {
 }
 
 // Types are the source types, in the order the settings form offers them.
-var Types = []Type{jiraType, githubType, bitbucketType, imapType, commandType}
+var Types = []Type{jiraType, githubType, bitbucketType, imapType, icsType, commandType}
 
 // TypeNamed is the type called name.
 func TypeNamed(name string) (Type, bool) {

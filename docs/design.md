@@ -17,13 +17,19 @@ a choice someone might later undo.
   fields use the text colour, so red always means "look here". Items read
   by AI are marked ✦ but keep full weight: a mail waiting for your reply
   is often what matters most. The terminal background is never painted.
-- **Day view of today** shows Picked, Overdue, Due today and No due date (and moves
+- **Day view of today** shows Picked, Calendar, Overdue, Due today and No due date (and moves
   on to the new day at midnight if docket is left open). Any other
   day shows only what is due that day, so the others are not repeated
   on every day. No due date lists only what needs you (see the Needs me
   filter) or is in progress, and counts the rest with the tab it is in
   ("12 more without a due date: Issues (press 2)"): a tracker's undated
   backlog can run to hundreds of issues and would bury the day.
+- **Events are their own kind**, shown only in the Agenda: a meeting is
+  neither work assigned to you nor a message. They have their own Calendar
+  section in the Day view, by time, and come first in a day of the Week
+  view. A past meeting is over, not late (`model.Past`, never Overdue), and
+  never needs you, so it never notifies. The time span and place are its
+  status, and `Due` is its start, so the cache's schema didn't change.
 - **Week view** lists the items due in that Monday–Sunday week under each
   day, like the Day view, rather than in seven columns, where titles were
   cut to a few letters. **Month view** is a grid: `←→` move the focused day
@@ -274,6 +280,23 @@ a choice someone might later undo.
   saving a new refresh token at each renewal.
 - **Mail priorities**: needs reply 3, task 2, fyi 1, so they sort among the Jira and
   GitHub items that need you rather than under ~300 undated Jira issues.
+
+## Calendar
+
+- **A secret ICS address, not CalDAV or OAuth**: Google, Outlook and iCloud
+  all give one, so one read-only type covers them with nothing to register
+  and nothing to sign in to. It is a secret (anyone with it reads the
+  calendar), so it goes to the keyring; errors drop it, since Go's HTTP
+  errors start with the whole address.
+- **`emersion/go-ical`** (and `teambition/rrule-go` under it) parses the file
+  and repeats events: same author as go-imap, small, pure Go. Repeats are
+  expanded from the start of last month to the end of the month after next,
+  what the Month view can reach in a step; a moved occurrence replaces the
+  one it was by UID and `RECURRENCE-ID`. An occurrence's id is its UID and
+  start, so dismissing one meeting leaves the next week's.
+- **Unknown time zone names are read as local time**: Outlook writes Windows
+  names Go doesn't know. Right unless a meeting was set in another zone; a
+  table of Windows names (CLDR's windowsZones) is the upgrade.
 
 ## Command sources and AI
 

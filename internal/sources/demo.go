@@ -19,6 +19,7 @@ func DemoInstances() []Instance {
 		{Name: "jira", Label: "Jira", Src: Demo{"issues"}, HideStatuses: []string{"Done"}},
 		{Name: "github", Label: "GitHub", Src: Demo{"code"}},
 		{Name: "mail", Label: "Mail", Src: Demo{"mail"}},
+		{Name: "calendar", Label: "Calendar", Src: Demo{"calendar"}},
 	}
 }
 
@@ -26,6 +27,10 @@ func DemoInstances() []Instance {
 func (d Demo) Fetch(_ context.Context, _ time.Time) ([]model.Item, error) {
 	today := model.StartOfDay(time.Now())
 	day := func(n int) *time.Time { t := today.AddDate(0, 0, n); return &t }
+	at := func(n, h, m int) *time.Time {
+		t := today.AddDate(0, 0, n).Add(time.Duration(h)*time.Hour + time.Duration(m)*time.Minute)
+		return &t
+	}
 	rows := []struct {
 		part, kind, title, status string
 		prio                      int
@@ -46,6 +51,10 @@ func (d Demo) Fetch(_ context.Context, _ time.Time) ([]model.Item, error) {
 		{"mail", model.KindMessage, "Send signed NDA to legal", model.AskTask, 2, day(3), true},
 		{"mail", model.KindMessage, "Review release notes draft", model.AskTask, 2, day(2), true},
 		{"mail", model.KindMessage, "Office closed on 24 December", "", 1, nil, true},
+		{"calendar", model.KindEvent, "Sprint retro", "16:00–17:00 · Room 2", 0, at(-1, 16, 0), false},
+		{"calendar", model.KindEvent, "Design review", "15:00–16:00 · Room 4", 0, at(0, 15, 0), false},
+		{"calendar", model.KindEvent, "Team standup", "09:30–09:45", 0, at(0, 9, 30), false},
+		{"calendar", model.KindEvent, "Planning", "10:00–11:30", 0, at(2, 10, 0), false},
 	}
 	mailDetail := map[string]string{
 		"Reply to Marta about the Q1 estimate": "From: Marta Puig <marta@example.com>\nSubject: Q1 estimate\n\nMarta needs your Q1 estimate before Friday's board meeting.",
@@ -162,6 +171,14 @@ func demoDetails(title string) Details {
 	case "Review release notes draft":
 		return mail("Release notes 4.2",
 			Comment{Author: "Jordi Mas <jordi@example.com>", When: ago(12), Text: "To: you@example.com\n\nHi,\n\nHere is the draft of the 4.2 release notes. Could you review it before Sunday? I'm least sure about the part on offline sync.\n\nJordi", Unread: true})
+	case "Sprint retro":
+		return Details{Body: "What went well, what didn't, and one thing to change."}
+	case "Design review":
+		return Details{Body: "The new onboarding screens, with the mobile team."}
+	case "Team standup":
+		return Details{Body: "Yesterday, today, anything in the way."}
+	case "Planning":
+		return Details{Body: "Next sprint's goal and stories."}
 	case "Office closed on 24 December":
 		return mail("Office closed on 24 December",
 			Comment{Author: "Office <office@example.com>", When: ago(13), Text: "To: everyone@example.com\n\nHi all,\n\nThe office is closed on Christmas Eve. Happy holidays!", Unread: true})

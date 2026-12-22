@@ -44,6 +44,7 @@ const (
 	ThisWeek  // later this (Monday-start) week
 	ThisMonth // later this month, after this week
 	Later
+	Past // an event on an earlier day: over, not late
 )
 
 // BucketOf classifies an item's due date against now, in now's location.
@@ -54,6 +55,8 @@ func BucketOf(it Item, now time.Time) Bucket {
 	due := StartOfDay(it.Due.In(now.Location()))
 	today := StartOfDay(now)
 	switch {
+	case due.Before(today) && it.Kind == KindEvent:
+		return Past
 	case due.Before(today):
 		return Overdue
 	case due.Equal(today):

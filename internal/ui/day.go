@@ -21,14 +21,15 @@ type section struct {
 }
 
 // daySections groups the focused day's items. Today starts with what the
-// user picked, which is then in no other section. Overdue and "No due date"
+// user picked, which is then in no other section, then the day's meetings. Overdue and "No due date"
 // only appear when the focused day is today; of the undated items only
 // those that need you or are under way, so hundreds of backlog issues
 // don't bury the day. The rest are counted, with the tab they are in.
 func (m Model) daySections() []section {
 	vis := m.visible()
 	if !model.SameDay(m.cursor, m.now) {
-		return []section{{title: "Due this day", items: m.dueOn(vis, m.cursor), empty: "Nothing due."}}
+		events, due := splitEvents(m.dueOn(vis, m.cursor))
+		return []section{{title: "Calendar", items: events}, {title: "Due this day", items: due, empty: "Nothing due."}}
 	}
 	var overdue, today, undated []model.Item
 	left := map[tabKind]int{}
@@ -52,13 +53,27 @@ func (m Model) daySections() []section {
 	sortItems(overdue)
 	sortItems(today)
 	sortItems(undated)
+	events, today := splitEvents(today)
 	picked, note := m.picked()
 	return []section{
 		{title: "Picked", note: note, items: picked},
+		{title: "Calendar", items: events},
 		{title: "Overdue", items: overdue, alarm: true},
 		{title: "Due today", items: today, empty: "Nothing due."},
 		{title: "No due date", items: undated, more: leftOut(left)},
 	}
+}
+
+// splitEvents separates the events of items from the rest, keeping the order.
+func splitEvents(items []model.Item) (events, rest []model.Item) {
+	for _, it := range items {
+		if it.Kind == model.KindEvent {
+			events = append(events, it)
+		} else {
+			rest = append(rest, it)
+		}
+	}
+	return events, rest
 }
 
 // picked are the picked items in the order picked, and how many are from

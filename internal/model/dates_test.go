@@ -97,3 +97,22 @@ func TestClean(t *testing.T) {
 		t.Errorf("bidi overrides: %q", got)
 	}
 }
+
+// An event on an earlier day is over, not overdue.
+func TestBucketOfPastEvent(t *testing.T) {
+	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.Local)
+	yesterday, earlier := now.AddDate(0, 0, -1), now.Add(-2*time.Hour)
+	cases := []struct {
+		it   Item
+		want Bucket
+	}{
+		{Item{Kind: KindEvent, Due: &yesterday}, Past},
+		{Item{Kind: KindEvent, Due: &earlier}, Today},
+		{Item{Kind: KindIssue, Due: &yesterday}, Overdue},
+	}
+	for _, c := range cases {
+		if got := BucketOf(c.it, now); got != c.want {
+			t.Errorf("%s due %s: %v, want %v", c.it.Kind, c.it.Due.Format("2 Jan 15:04"), got, c.want)
+		}
+	}
+}
