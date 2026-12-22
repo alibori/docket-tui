@@ -485,6 +485,9 @@ func (m Model) mainHints() []string {
 	if m.filter.Value() != "" { // early, so that a mail's many keys don't push it out
 		hints = append(hints, m.hint("esc", "clear search"))
 	}
+	if m.tab == tabAgenda && !m.inMonth() { // early too: it is how to leave the day or week
+		hints = append(hints, m.hint("← →", strings.ToLower(viewTitles[m.view])))
+	}
 	if m.inMonth() {
 		hints = append(hints, m.hint("enter", "open day"), m.hint("← → ↑ ↓", "move"), m.hint("pgup pgdn", "month"))
 	} else {
@@ -502,9 +505,6 @@ func (m Model) mainHints() []string {
 		}
 	}
 	hints = append(hints, m.hint("/", "search"), m.hint("f", "filters"))
-	if m.tab == tabAgenda && !m.inMonth() {
-		hints = append(hints, m.hint("← →", strings.ToLower(viewTitles[m.view])))
-	}
 	return append(hints, m.hint("r", "refresh"), m.hint("s", "settings"))
 }
 

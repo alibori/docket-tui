@@ -42,7 +42,9 @@ a choice someone might later undo.
   description and comments), never for on-demand sources such as mail
   read by an AI, which wait for `enter`. The header holds state, not keys: keys are
   only in the footer, which shows those of whatever is on screen (a
-  popup's included) in order of use, dropping whole ones that don't fit,
+  popup's included) in order of use, dropping whole ones that don't fit;
+  the ways out of a search and of the Day or Week (`← →`) come right after
+  `?`, so a mail's many keys can't push them out,
   and fully in `?`. A notice there gives way to the keys after 10 s or at
   the next key; a failure waits for a key, so it isn't missed. `?` also explains the symbols and shows each
   source's state, and scrolls when it doesn't fit. The status bar has the

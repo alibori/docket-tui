@@ -222,3 +222,13 @@ func TestKeptReplyPathFits(t *testing.T) {
 		t.Errorf("the path is cut:\n%s", s)
 	}
 }
+
+// A mail's many keys don't push the Agenda's view keys out of the footer.
+func TestViewHintWithMail(t *testing.T) {
+	m, _, press, screen := mailUI(t, nil)
+	*m, _ = (*m).Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+	press("j") // the overdue mail
+	if s := screen(); !strings.Contains(s, "Mail · needs your reply") || !strings.Contains(s, "← →  day") {
+		t.Errorf("no view keys with a mail selected:\n%s", s)
+	}
+}
