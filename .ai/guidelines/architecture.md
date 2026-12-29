@@ -60,7 +60,7 @@ config.toml + OS keyring ──► config.Instances ──► []sources.Instance
   The default profile keeps the paths without `profiles/`.
 - **Logs go to the file** (`slog`), never stdout: it would corrupt the TUI.
 - **docket never writes to sources**, except messages' `D` (one draft, never
-  sent), `I` (mark one read), `#` (one to the trash) and `L` (label a Gmail
+  sent), `I` (mark one read), `#` (one, marked read, to the trash) and `L` (label a Gmail
   thread), each only on its key; `#` and `L` are `imap` only. Command sources do so only
   through `draft_command` and `mark_read_command`, empty by default.
 - **Ask for capabilities with `sources.DetailerOf`/`DrafterOf`/

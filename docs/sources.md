@@ -159,8 +159,8 @@ docket changes the mailbox only on these keys:
   your drafts folder, to its sender only and in the same thread. docket **never sends it**: do that in your mail
   app. An unchanged or empty file saves nothing. If the draft can't be saved,
   your text stays in a file that the footer names.
-- `#` moves the whole thread to the trash, read mails too, without asking. `u` doesn't bring it
-  back: move it back in your mail app. Servers that can't move mails
+- `#` marks the whole thread read and moves it to the trash, read mails too,
+  without asking. `u` doesn't bring it back: move it back in your mail app. Servers that can't move mails
   safely (without `MOVE` or `UIDPLUS`) are refused.
 - `L` (Gmail only) adds a label you already have to the thread: to all of its
   mails in this mailbox, read ones too. Type the label's whole name, in

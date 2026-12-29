@@ -267,6 +267,9 @@ a choice someone might later undo.
   connection, a sign-in and a search take seconds. It is only hidden: the
   cache drops it once the server agreed, so after a failure or a quit it is
   still there.
+- **`#` marks the thread read too**, so the trash holds no unread mail and no
+  second key is needed. It does so before the move, which gives the mails new
+  UIDs: if the move then fails, they stay in the inbox, read.
 - **HTML mail goes through a parser** (`golang.org/x/net/html`): regexps left
   tags and style sheets on screen. A plain part with tags in it gives way to
   the HTML part, since some senders put HTML in both. A link shows where it

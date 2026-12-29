@@ -324,12 +324,17 @@ func (s IMAP) MarkRead(ctx context.Context, ref string) error {
 				}
 			}
 		}
-		return c.Store(imap.UIDSetNum(uids...), &imap.StoreFlags{Op: imap.StoreFlagsAdd, Silent: true, Flags: []imap.Flag{imap.FlagSeen}}, nil).Close()
+		return markSeen(c, uids)
 	})
 }
 
-// Delete moves every mail of a mail's thread to the trash, as Gmail does
-// with a conversation; the server empties that in its own time.
+// markSeen marks mails read.
+func markSeen(c *imapclient.Client, uids []imap.UID) error {
+	return c.Store(imap.UIDSetNum(uids...), &imap.StoreFlags{Op: imap.StoreFlagsAdd, Silent: true, Flags: []imap.Flag{imap.FlagSeen}}, nil).Close()
+}
+
+// Delete marks every mail of a mail's thread read and moves it to the trash,
+// as Gmail moves a conversation; the server empties that in its own time.
 func (s IMAP) Delete(ctx context.Context, ref string) error {
 	return s.in(ctx, false, func(c *imapclient.Client, validity uint32) error {
 		uid, err := mailUID(ref, validity)
@@ -348,6 +353,10 @@ func (s IMAP) Delete(ctx context.Context, ref string) error {
 		uids, err := threadUIDs(c, uid)
 		if err != nil {
 			return err
+		}
+		// Before the move: after it, the mails have other UIDs.
+		if err := markSeen(c, uids); err != nil {
+			return fmt.Errorf("mark the mail read: %w", err)
 		}
 		if _, err := c.Move(imap.UIDSetNum(uids...), trash).Wait(); err != nil {
 			return fmt.Errorf("move the mail to %q: %w", trash, err)

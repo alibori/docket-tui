@@ -279,21 +279,24 @@ func TestIMAPDelete(t *testing.T) {
 	if err := src.Delete(ctx, ref); err != nil {
 		t.Fatal(err)
 	}
-	if in, trash := subjects(t, src, "INBOX"), subjects(t, src, "Papelera"); in != "Café on Friday?" || trash != "Your order" {
-		t.Errorf("inbox %q, trash %q", in, trash)
+	if in, trash := subjects(t, src, "INBOX"), mailCount(t, src, "Papelera"); in != "Café on Friday?" || trash != 1 {
+		t.Errorf("inbox %q, %d in the trash", in, trash)
+	}
+	if unread := subjects(t, src, "Papelera"); unread != "" {
+		t.Errorf("unread in the trash: %s", unread)
 	}
 
 	// No roles: a folder called Trash will do. UIDPLUS alone is enough to move.
 	src, user = fakeIMAPWith(t, false, []imap.Cap{imap.CapUIDPlus}, plainMail)
 	folder(t, user, "Trash")
-	if err := src.Delete(ctx, refOf(t, src, "Café on Friday?")); err != nil || subjects(t, src, "Trash") != "Café on Friday?" {
+	if err := src.Delete(ctx, refOf(t, src, "Café on Friday?")); err != nil || mailCount(t, src, "Trash") != 1 {
 		t.Errorf("by name: %v", err)
 	}
 
 	// Without MOVE and UIDPLUS, expunging would purge other deleted mail too.
 	src, user = fakeIMAPWith(t, false, nil, plainMail)
 	folder(t, user, "Trash")
-	if err := src.Delete(ctx, refOf(t, src, "Café on Friday?")); err == nil || subjects(t, src, "INBOX") == "" || subjects(t, src, "Trash") != "" {
+	if err := src.Delete(ctx, refOf(t, src, "Café on Friday?")); err == nil || subjects(t, src, "INBOX") == "" || mailCount(t, src, "Trash") != 0 {
 		t.Errorf("unsafe move: %v", err)
 	}
 }
@@ -465,6 +468,9 @@ func TestIMAPThreads(t *testing.T) {
 	}
 	if in, trash := mailCount(t, src, "INBOX"), mailCount(t, src, "Trash"); in != 1 || trash != 3 {
 		t.Errorf("after #: %d in the inbox, %d in the trash", in, trash)
+	}
+	if unread := subjects(t, src, "Trash"); unread != "" {
+		t.Errorf("after #: unread in the trash: %s", unread)
 	}
 }
 
