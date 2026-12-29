@@ -201,9 +201,11 @@ a choice someone might later undo.
 - **GitHub search** uses the issue search API with advanced syntax, so several
   orgs become `(org:a OR org:b)`. Only the first 100 results per search are
   read (logged if there are more).
-- **Direct review requests only** (`user-review-requested:@me`), not requests
-  to your teams, which can be noisy in large organisations. Switch to `review-requested`
-  in `sources/github.go` if you want team requests too.
+- **Direct review requests only, unless `team_reviews` is on**: requests to
+  your teams can be noisy in large organisations, but where `CODEOWNERS` asks
+  teams, the Code tab would be empty without them. With it on, your own PRs are
+  left out of that search: your team may be asked to review them, and one id
+  can't be both a review and a change.
 - **Assigned issues only** (`assignee:@me`), not issues you opened, follow or
   were mentioned in: those are notifications, not work. Their due date is the
   milestone's, GitHub's only date. Their `ref` is the issue's address

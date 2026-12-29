@@ -225,6 +225,8 @@ var githubType = Type{
 			Help: "Only show pull requests and issues in these orgs or users, separated by commas. Empty = all."},
 		{Key: "issues", Label: "Assigned issues", Kind: Bool, Default: "yes",
 			Help: "Also show the open issues assigned to you, in the Issues tab."},
+		{Key: "team_reviews", Label: "Team reviews", Kind: Bool, Default: "no",
+			Help: "Also show pull requests waiting for a review from one of your teams, not only from you."},
 		{Key: "token", Label: "Token", Kind: Secret, Placeholder: "from gh auth token",
 			Help: "Empty = the token of `gh auth login`, or $GITHUB_TOKEN. Needs read access to your repos."},
 		{Key: "api_url", Label: "API URL", Placeholder: "https://api.github.com",
@@ -237,7 +239,7 @@ var githubType = Type{
 				return nil, fmt.Errorf("%q is not a GitHub org or user name", org)
 			}
 		}
-		g := GitHub{Orgs: s.List("orgs"), Issues: s.Bool("issues"), BaseURL: s.Str("api_url")}
+		g := GitHub{Orgs: s.List("orgs"), Issues: s.Bool("issues"), Teams: s.Bool("team_reviews"), BaseURL: s.Str("api_url")}
 		if g.BaseURL != "" && !strings.HasPrefix(g.BaseURL, "https://") {
 			return nil, errors.New("the API URL must start with https://")
 		}

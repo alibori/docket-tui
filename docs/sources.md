@@ -22,7 +22,9 @@ The token is the source's own (set with `s`) or else comes from `gh auth token`
 ones; authorise it for orgs that use SSO). docket shows:
 
 - **Review requests** (kind `review`): open PRs where your review is requested
-  directly (`user-review-requested:@me`), status "review requested".
+  directly (`user-review-requested:@me`), status "review requested". If your
+  company asks teams for reviews (`CODEOWNERS`), set `team_reviews = true` to
+  show those too.
 - **Your open PRs** (kind `change`), with CI and review state, e.g.
   `CI ✓ · approved`, `CI ✗ · changes requested`, `draft · CI … · review pending`.
 - **Issues assigned to you** (kind `issue`, the Issues tab), open ones, due

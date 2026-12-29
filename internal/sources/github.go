@@ -23,6 +23,7 @@ import (
 type GitHub struct {
 	Orgs   []string // limit to these orgs/users; empty = all
 	Issues bool     // also the open issues assigned to me
+	Teams  bool     // also reviews requested from my teams, not only from me
 
 	// For tests: token source (default gh auth token, then $GITHUB_TOKEN)
 	// and API base URL (default api.github.com).
@@ -75,7 +76,11 @@ func (g GitHub) Fetch(ctx context.Context, _ time.Time) ([]model.Item, error) {
 		return nil, err
 	}
 
-	toReview, err := g.search(ctx, c, "is:pr", "user-review-requested:@me")
+	asked := "user-review-requested:@me"
+	if g.Teams { // not my own: CODEOWNERS can ask my team to review them
+		asked = "review-requested:@me -author:@me"
+	}
+	toReview, err := g.search(ctx, c, "is:pr", asked)
 	if err != nil {
 		return nil, fmt.Errorf("search review requests: %w", err)
 	}

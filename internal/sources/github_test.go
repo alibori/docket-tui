@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -33,7 +34,7 @@ func fakeGitHub(t *testing.T) (*httptest.Server, *[]string) {
 			mu.Unlock()
 			name += "_mine"
 			switch q := r.URL.Query().Get("q"); {
-			case strings.Contains(q, "user-review-requested:@me"):
+			case strings.Contains(q, "review-requested:@me"): // mine or, with it, my teams'
 				name = "search_issues_review"
 			case strings.Contains(q, "assignee:@me"):
 				name = "search_issues_assigned"
@@ -140,6 +141,36 @@ func TestGitHubFetch(t *testing.T) {
 	items, err = g.Fetch(context.Background(), time.Time{})
 	if err != nil || len(items) != len(want) || len(*queries) != 2 {
 		t.Errorf("without issues: %d items, queries %v, err %v", len(items), *queries, err)
+	}
+}
+
+// Reviews asked of my teams are searched only if the setting is on. My own
+// pull requests are left out then: CODEOWNERS can ask my team to review
+// them, and one id can't be both a review and a change.
+func TestGitHubTeamReviews(t *testing.T) {
+	for on, want := range map[bool]string{
+		false: "is:pr is:open archived:false user-review-requested:@me",
+		true:  "is:pr is:open archived:false review-requested:@me -author:@me",
+	} {
+		srv, queries := fakeGitHub(t)
+		s := Settings{"token": "test-token", "issues": false}
+		if on {
+			s["team_reviews"] = true
+		}
+		src, err := githubType.New(githubType.WithDefaults(s))
+		if err != nil {
+			t.Fatal(err)
+		}
+		g := src.(GitHub)
+		g.BaseURL = srv.URL
+		items, err := g.Fetch(context.Background(), time.Time{})
+		if err != nil || len(items) == 0 || items[0].Kind != model.KindReview {
+			t.Errorf("%v: items %+v, err %v", on, items, err)
+		}
+		q, _ := url.ParseQuery((*queries)[0])
+		if q.Get("q") != want {
+			t.Errorf("%v: searched %q, want %q", on, q.Get("q"), want)
+		}
 	}
 }
 

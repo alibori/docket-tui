@@ -82,6 +82,7 @@ interval_minutes = 5               # minutes between refreshes; 0 = only at star
 [sources.github]
 type = "github"
 orgs = []                          # empty = all
+team_reviews = false               # true = also reviews asked of your teams
 api_url = ""                       # GitHub Enterprise Server API; empty = github.com
 interval_minutes = 5
 

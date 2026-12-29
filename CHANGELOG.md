@@ -3,6 +3,12 @@
 All notable changes. Versions follow [Semantic Versioning](https://semver.org);
 before 1.0, a minor version may change behaviour.
 
+## Unreleased
+
+### Added
+- GitHub sources can show reviews asked of your teams, not only of you: set
+  Team reviews to yes (`team_reviews = true`). Off by default.
+
 ## 0.8.0
 
 ### Added
