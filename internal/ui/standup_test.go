@@ -97,3 +97,13 @@ func TestStandup(t *testing.T) {
 	*m, _ = (*m).Update(late)
 	expect("Asking your sources")
 }
+
+// On the smallest terminal the text doesn't fit: the footer has to say so.
+func TestStandupScrollHint(t *testing.T) {
+	m, _, press, screen := mailUI(t, nil)
+	*m, _ = (*m).Update(tea.WindowSizeMsg{Width: minW, Height: minH})
+	feed(t, m, press("S"))
+	if s := screen(); strings.Contains(s, "Needs attention") || !strings.Contains(s, "scroll · ") {
+		t.Errorf("no sign of the text below:\n%s", s)
+	}
+}

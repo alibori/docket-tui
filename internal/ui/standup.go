@@ -191,9 +191,8 @@ func (m Model) standupHints() []string {
 	if !m.standup.loading && m.standup.err == nil {
 		hints = append(hints, m.hint("y", "copy"), m.hint("e", "edit"))
 	}
-	hints = append(hints, m.hint("r", "write anew"))
-	if n := len(m.standupLines()); n > m.popupPage() {
+	if n := len(m.standupLines()); n > m.popupPage() { // before r: the end is cut on narrow terminals
 		hints = append(hints, m.scrollHint(n))
 	}
-	return hints
+	return append(hints, m.hint("r", "write anew"))
 }
