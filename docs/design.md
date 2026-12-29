@@ -272,7 +272,9 @@ a choice someone might later undo.
   UIDs: if the move then fails, they stay in the inbox, read.
 - **HTML mail goes through a parser** (`golang.org/x/net/html`): regexps left
   tags and style sheets on screen. A plain part with tags in it gives way to
-  the HTML part, since some senders put HTML in both. A link shows where it
+  the HTML part, since some senders put HTML in both, and so does one with long
+  `[https://…]` addresses, which programs write for every image and link; an
+  address someone typed stays whole. A link shows where it
   really goes, unless its text says so already.
 - **A thread is found in one search**, all its ids ORed: Gmail doesn't index
   header searches and reads the whole mailbox for each, so one search per id

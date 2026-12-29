@@ -803,7 +803,10 @@ const htmlNames = `(html|head|body|div|p|br|span|table|tr|td|a|b|i|strong|em|img
 var (
 	htmlTag   = regexp.MustCompile(`(?i)</?` + htmlNames)
 	htmlStart = regexp.MustCompile(`(?i)^(<!doctype html|<!--|<` + htmlNames + `)`)
-	blankRun  = regexp.MustCompile(`\n{3,}`)
+	// dumpedLink is a long address in brackets, as programs that make the
+	// plain part out of the HTML write images and links; people don't.
+	dumpedLink = regexp.MustCompile(`\[https?://[^\]\s]{50,}\]`)
+	blankRun   = regexp.MustCompile(`\n{3,}`)
 	// invisible is what newsletters pad their preview with. Joiners go only
 	// next to a space: within words, some languages and emoji need them.
 	invisible = regexp.MustCompile(`[\x{ad}\x{34f}\x{200b}\x{2060}\x{feff}]`)
@@ -811,9 +814,11 @@ var (
 )
 
 // betterRich tells whether to show a mail's HTML part though it has a plain
-// one: that one has tags in it, and the HTML isn't just a footer next to it.
+// one: that one has tags or dumped links in it, and the HTML isn't just a
+// footer next to it.
 func betterRich(plain, rich string) bool {
-	return rich != "" && htmlTag.MatchString(plain) && len(rich) >= len(htmlText(plain))/2
+	text := dumpedLink.ReplaceAllString(plain, "")
+	return rich != "" && (text != plain || htmlTag.MatchString(plain)) && len(rich) >= len(htmlText(text))/2
 }
 
 // htmlText is the text of an HTML mail, one line per block.
