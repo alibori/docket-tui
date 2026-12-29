@@ -69,6 +69,12 @@ terminal's light or dark background and uses its font; these are dark.
 
 ![Dismissed and snoozed](screenshots/hidden.png)
 
+### Standup
+
+`S`: what you finished, what is for today and what needs attention, to edit and copy.
+
+![Standup](screenshots/standup.png)
+
 ### Help
 
 `?`: every key, the symbols and the state of each source.
