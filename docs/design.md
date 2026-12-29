@@ -267,6 +267,10 @@ a choice someone might later undo.
   connection, a sign-in and a search take seconds. It is only hidden: the
   cache drops it once the server agreed, so after a failure or a quit it is
   still there.
+- **HTML mail goes through a parser** (`golang.org/x/net/html`): regexps left
+  tags and style sheets on screen. A plain part with tags in it gives way to
+  the HTML part, since some senders put HTML in both. A link shows where it
+  really goes, unless its text says so already.
 - **A thread is found in one search**, all its ids ORed: Gmail doesn't index
   header searches and reads the whole mailbox for each, so one search per id
   ran past the time limit. If finding the thread fails, the details show the

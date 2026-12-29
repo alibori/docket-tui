@@ -7,11 +7,11 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
-	"html"
 	"io"
 	"log/slog"
 	"mime"
 	"net"
+	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -23,6 +23,8 @@ import (
 	"github.com/emersion/go-message"
 	"github.com/emersion/go-message/charset"
 	"github.com/emersion/go-message/mail"
+	"golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
 
 	"github.com/alibori/docket-tui/internal/model"
 )
@@ -761,14 +763,22 @@ func mailText(raw []byte) string {
 		switch {
 		case text == "":
 		case kind == "text/html":
-			rich = append(rich, htmlText(text))
+			if text = htmlText(text); text != "" {
+				rich = append(rich, text)
+			}
 		case kind == "text/plain" || kind == "":
 			plain = append(plain, text)
 		}
 	}
-	if len(plain) == 0 {
+	if len(plain) == 0 || betterRich(strings.Join(plain, "\n"), strings.Join(rich, "\n")) {
 		plain = rich
 	}
+	for i, text := range plain {
+		if htmlStart.MatchString(text) && len(rich) == 0 { // HTML that its sender calls plain text
+			plain[i] = htmlText(text)
+		}
+	}
+	plain = slices.DeleteFunc(plain, func(text string) bool { return text == "" })
 	if len(plain) == 0 {
 		plain = []string{"This mail has no text."}
 	}
@@ -778,24 +788,137 @@ func mailText(raw []byte) string {
 	return strings.Join(plain, "\n\n")
 }
 
+// htmlNames are the tags that tell HTML from other text in <angle brackets>.
+const htmlNames = `(html|head|body|div|p|br|span|table|tr|td|a|b|i|strong|em|img|ul|ol|li|h[1-6]|font|center|style|meta)(\s[^>]*)?/?>`
+
 var (
-	htmlSkip  = regexp.MustCompile(`(?is)<!--.*?-->|<head\b.*?</head>|<style\b.*?</style>|<script\b.*?</script>`)
-	htmlBreak = regexp.MustCompile(`(?i)<(br|/p|/div|/tr|/li|/h[1-6])\b[^>]*>`)
-	htmlTag   = regexp.MustCompile(`<[^>]*>`)
+	htmlTag   = regexp.MustCompile(`(?i)</?` + htmlNames)
+	htmlStart = regexp.MustCompile(`(?i)^(<!doctype html|<!--|<` + htmlNames + `)`)
 	blankRun  = regexp.MustCompile(`\n{3,}`)
+	// invisible is what newsletters pad their preview with. Joiners go only
+	// next to a space: within words, some languages and emoji need them.
+	invisible = regexp.MustCompile(`[\x{ad}\x{34f}\x{200b}\x{2060}\x{feff}]`)
+	joiners   = regexp.MustCompile(`\x{200c}+([\s\x{a0}]|$)`)
 )
 
+// betterRich tells whether to show a mail's HTML part though it has a plain
+// one: that one has tags in it, and the HTML isn't just a footer next to it.
+func betterRich(plain, rich string) bool {
+	return rich != "" && htmlTag.MatchString(plain) && len(rich) >= len(htmlText(plain))/2
+}
+
 // htmlText is the text of an HTML mail, one line per block.
-// ponytail: regexps, not a parser, so odd markup may leave traces and links
-// lose their address; use golang.org/x/net/html if that gets in the way.
 func htmlText(s string) string {
-	s = oneLine(htmlSkip.ReplaceAllString(s, ""))
-	s = html.UnescapeString(htmlTag.ReplaceAllString(htmlBreak.ReplaceAllString(s, "\n"), ""))
+	// Without scripting, so that <noscript> is read as HTML too.
+	doc, err := html.ParseWithOptions(strings.NewReader(s), html.ParseOptionEnableScripting(false))
+	if err != nil { // nested too deeply
+		slog.Warn("imap: unreadable HTML", "err", err)
+		return "docket can't read this mail's format."
+	}
+	w := htmlWriter{fresh: true}
+	w.node(doc)
+	s = joiners.ReplaceAllString(invisible.ReplaceAllString(w.String(), ""), "$1")
 	lines := strings.Split(s, "\n")
 	for i, l := range lines {
 		lines[i] = oneLine(l)
 	}
 	return strings.TrimSpace(blankRun.ReplaceAllString(strings.Join(lines, "\n"), "\n\n"))
+}
+
+// htmlWriter collects the text of HTML nodes.
+type htmlWriter struct {
+	strings.Builder
+	fresh bool // nothing on this line yet, but maybe a bullet
+}
+
+// newLine ends the line, unless it is empty.
+func (w *htmlWriter) newLine() {
+	if !w.fresh {
+		w.WriteString("\n")
+		w.fresh = true
+	}
+}
+
+func (w *htmlWriter) node(n *html.Node) {
+	if n.Type == html.TextNode {
+		text := strings.NewReplacer("\r", " ", "\n", " ").Replace(n.Data)
+		if w.fresh { // not a no-break space: alone in a block, it makes a blank line
+			text = strings.TrimLeft(text, " \t")
+		}
+		if text != "" {
+			w.WriteString(text)
+			w.fresh = false
+		}
+		return
+	}
+	block := false
+	switch n.DataAtom {
+	case atom.Head, atom.Style, atom.Script, atom.Title, atom.Template, atom.Iframe, atom.Noembed, atom.Noframes:
+		return
+	case atom.Br:
+		w.WriteString("\n")
+		w.fresh = true
+		return
+	case atom.P, atom.Div, atom.Table, atom.Tr, atom.Ul, atom.Ol, atom.Li, atom.Dl, atom.Dt, atom.Dd, atom.Blockquote, atom.Pre, atom.Hr,
+		atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6, atom.Center, atom.Section, atom.Article, atom.Header, atom.Footer:
+		block = true
+	}
+	style := strings.ToLower(strings.Join(strings.Fields(htmlAttr(n, "style")), ""))
+	if strings.Contains(style, "display:none") || strings.Contains(style, "visibility:hidden") {
+		return
+	}
+	if block {
+		w.newLine()
+	}
+	if n.DataAtom == atom.Li {
+		w.WriteString("• ")
+	}
+	start := w.Len()
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		w.node(c)
+	}
+	switch n.DataAtom {
+	case atom.A:
+		if to := linkAddress(htmlAttr(n, "href"), w.String()[start:]); to != "" {
+			w.WriteString(" (" + to + ")")
+			w.fresh = false
+		}
+	case atom.Td, atom.Th:
+		w.WriteString(" ")
+	}
+	if block {
+		w.newLine()
+	}
+}
+
+// htmlAttr is the value of an element's attribute, or "".
+func htmlAttr(n *html.Node, key string) string {
+	for _, a := range n.Attr {
+		if a.Key == key {
+			return a.Val
+		}
+	}
+	return ""
+}
+
+// maxLink is the longest address shown in full; longer ones mostly track.
+const maxLink = 60
+
+// linkAddress is what to show of a link's address after its text: only the
+// site if it is long, and nothing if the text is empty or says it already.
+func linkAddress(href, text string) string {
+	href, text = strings.TrimSpace(href), strings.TrimSpace(text)
+	bare := func(s string) string {
+		return strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(s, "https://"), "http://"), "/")
+	}
+	u, err := url.Parse(href)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || text == "" || bare(text) == bare(href) {
+		return ""
+	}
+	if len(href) > maxLink {
+		return u.Host
+	}
+	return href
 }
 
 // DefaultMailDays is how far back an imap source looks unless set.

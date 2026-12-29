@@ -590,6 +590,47 @@ func TestMailTextCut(t *testing.T) {
 	}
 }
 
+// Mail is shown as text whatever its sender calls it: no tags, no style sheets.
+func TestMailTextHTML(t *testing.T) {
+	const page = "<html><body><p>Hello <b>Ana</b></p></body></html>"
+	both := func(plain, rich string) string {
+		return "multipart/alternative; boundary=b\n\n--b\nContent-Type: text/plain\n\n" + plain +
+			"\n--b\nContent-Type: text/html\n\n" + rich + "\n--b--\n"
+	}
+	long := "https://click.example.com/" + strings.Repeat("a", 60)
+	for _, c := range []struct{ name, mail, want string }{
+		{"called plain", "text/plain\n\n" + page, "Hello Ana"},
+		{"tags in the plain part", both("Hello<br>Ana", page), "Hello Ana"},
+		{"plain part first", both("Hi Ana", page), "Hi Ana"},
+		{"code in a plain mail", "text/plain\n\nClose it with </div> there", "Close it with </div> there"},
+		{"code, and a short HTML footer", both("Please close the open tag with </div> there", "<p>List</p>"), "Please close the open tag with </div> there"},
+		{"address in a plain mail", "text/plain\n\n<p@example.com> wrote", "<p@example.com> wrote"},
+		{"> in an attribute", "text/html\n\n<p>Hi <img alt=\"a > b\" src=x>there</p>", "Hi there"},
+		{"cut in a tag", "text/html\n\n<p>Hi</p><a href=\"https://x.com/aa", "Hi"},
+		{"cut in a style", "text/html\n\n<p>Hi</p><style>p{color:red}", "Hi"},
+		{"noscript", "text/html\n\n<p>Hi</p><noscript><p>there</p></noscript>", "Hi\nthere"},
+		{"escaped", "text/html\n\n<p>use &lt;b&gt;</p>", "use <b>"},
+		{"blank lines", "text/html\n\n<div>a</div>\n<div><br></div>\n<p>b</p><p>&nbsp;</p><p>c<br>d</p>", "a\n\nb\n\nc\nd"},
+		{"list", "text/html\n\n<ul>\n<li>One</li>\n<li><p>Two</p></li></ul>", "• One\n• Two"},
+		{"cells", "text/html\n\n<table><tr><td>Total</td><td>5</td></tr><tr><td>Tax</td><td>1</td></tr></table>", "Total 5\nTax 1"},
+		{"link", "text/html\n\n<a href=\"https://x.com/pay\">Pay now</a>.", "Pay now (https://x.com/pay)."},
+		{"long link", "text/html\n\n<a href=\"" + long + "\">Pay now</a>", "Pay now (click.example.com)"},
+		{"link that shows its address", "text/html\n\n<a href=\"https://x.com/\">x.com</a>", "x.com"},
+		{"link that shows another address", "text/html\n\n<a href=\"https://evil.com/?bank.com\">bank.com</a>", "bank.com (https://evil.com/?bank.com)"},
+		{"links without text or site", "text/html\n\n<a href=\"https://x.com\"><img src=x></a><a href=\"mailto:a@x.com\">Ana</a>", "Ana"},
+		{"hidden", "text/html\n\n<div style=\"DISPLAY: none\">Preview</div><p>Hi&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;</p>", "Hi"},
+		{"nothing to show", "text/html\n\n<img src=x>", "This mail has no text."},
+	} {
+		raw := strings.ReplaceAll("From: a@x.com\nMIME-Version: 1.0\nContent-Type: "+c.mail, "\n", "\r\n")
+		if got := mailText([]byte(raw)); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+	if got := mailText([]byte("From: a@x.com\r\n\r\n" + page)); got != "Hello Ana" {
+		t.Errorf("no type: %q", got)
+	}
+}
+
 func TestIMAPType(t *testing.T) {
 	for _, c := range []struct {
 		set Settings
