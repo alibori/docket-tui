@@ -167,32 +167,42 @@ func (s IMAP) in(ctx context.Context, readOnly bool, f func(c *imapclient.Client
 	return err
 }
 
+// unreadThreads are the threads of the mailbox's unread mails, without
+// their read ones.
+func (s IMAP) unreadThreads(c *imapclient.Client) ([][]mailHead, error) {
+	want := &imap.SearchCriteria{NotFlag: []imap.Flag{imap.FlagSeen, imap.FlagDeleted}}
+	if s.Days > 0 {
+		want.Since = time.Now().AddDate(0, 0, -s.Days)
+	}
+	found, err := c.UIDSearch(want, nil).Wait()
+	if err != nil {
+		return nil, fmt.Errorf("search unread mail: %w", err)
+	}
+	uids := found.AllUIDs()
+	if len(uids) == 0 {
+		return nil, nil
+	}
+	slices.Sort(uids) // they grow with arrival
+	if n := len(uids); n > maxMails {
+		slog.Warn("imap: only the newest unread mails are listed", "mailbox", s.Mailbox, "unread", n, "listed", maxMails)
+		uids = uids[n-maxMails:]
+	}
+	heads, err := mailHeads(c, uids...)
+	if err != nil {
+		return nil, fmt.Errorf("list unread mail: %w", err)
+	}
+	return threads(heads), nil
+}
+
 // Fetch lists the unread mail, newest first.
 func (s IMAP) Fetch(ctx context.Context, _ time.Time) ([]model.Item, error) {
 	items := []model.Item{}
 	err := s.in(ctx, true, func(c *imapclient.Client, validity uint32) error {
-		want := &imap.SearchCriteria{NotFlag: []imap.Flag{imap.FlagSeen, imap.FlagDeleted}}
-		if s.Days > 0 {
-			want.Since = time.Now().AddDate(0, 0, -s.Days)
-		}
-		found, err := c.UIDSearch(want, nil).Wait()
+		unread, err := s.unreadThreads(c)
 		if err != nil {
-			return fmt.Errorf("search unread mail: %w", err)
+			return err
 		}
-		uids := found.AllUIDs()
-		if len(uids) == 0 {
-			return nil
-		}
-		slices.Sort(uids) // they grow with arrival
-		if n := len(uids); n > maxMails {
-			slog.Warn("imap: only the newest unread mails are listed", "mailbox", s.Mailbox, "unread", n, "listed", maxMails)
-			uids = uids[n-maxMails:]
-		}
-		heads, err := mailHeads(c, uids...)
-		if err != nil {
-			return fmt.Errorf("list unread mail: %w", err)
-		}
-		for _, thread := range threads(heads) {
+		for _, thread := range unread {
 			last := thread[len(thread)-1]
 			// UIDs only mean something together with the mailbox's validity.
 			// The newest mail names the item, so a new reply shows it again
@@ -289,17 +299,28 @@ func mailComment(m *imapclient.FetchMessageBuffer) Comment {
 	}
 }
 
-// MarkRead sets the \Seen flag of every mail of a mail's thread, as Gmail
-// marks a whole conversation read.
+// MarkRead sets the \Seen flag of the unread mails of a mail's thread, as
+// Gmail marks a whole conversation read. It groups them as Fetch does rather
+// than with threadUIDs, whose search by header takes Gmail long.
+// ponytail: so unread mails that Fetch doesn't list (older than Days, or past
+// maxMails) stay unread; threadUIDs finds them if that matters more than time.
 func (s IMAP) MarkRead(ctx context.Context, ref string) error {
 	return s.in(ctx, false, func(c *imapclient.Client, validity uint32) error {
 		uid, err := mailUID(ref, validity)
 		if err != nil {
 			return err
 		}
-		uids, err := threadUIDs(c, uid)
+		unread, err := s.unreadThreads(c)
 		if err != nil {
 			return err
+		}
+		uids := []imap.UID{uid} // also when it isn't listed any more
+		for _, thread := range unread {
+			if slices.ContainsFunc(thread, func(h mailHead) bool { return h.uid == uid }) {
+				for _, h := range thread {
+					uids = append(uids, h.uid)
+				}
+			}
 		}
 		return c.Store(imap.UIDSetNum(uids...), &imap.StoreFlags{Op: imap.StoreFlagsAdd, Silent: true, Flags: []imap.Flag{imap.FlagSeen}}, nil).Close()
 	})

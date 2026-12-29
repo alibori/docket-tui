@@ -257,9 +257,16 @@ a choice someone might later undo.
   mails, named by its newest mail, so a new reply shows a dismissed thread
   again. Threads come from `References`/`In-Reply-To` only: Gmail's
   `X-GM-THRID` isn't read by the IMAP library, and grouping by subject joins
-  unrelated "Invoice" mails. `I`, `#` and `L` act on the whole thread in the
+  unrelated "Invoice" mails. `#` and `L` act on the whole thread in the
   mailbox (read mails too), like Gmail's conversation actions; the details
   show it all, so nothing is changed unseen.
+- **`I` finds the thread among the unread mails**, as the list does, not with
+  the search below, which takes Gmail long. Read mails need no change; the cost
+  is that unread ones the list leaves out (`days`, newest 100) stay unread.
+- **`I` and `#` hide the message before the server answers**, because a
+  connection, a sign-in and a search take seconds. It is only hidden: the
+  cache drops it once the server agreed, so after a failure or a quit it is
+  still there.
 - **A thread is found in one search**, all its ids ORed: Gmail doesn't index
   header searches and reads the whole mailbox for each, so one search per id
   ran past the time limit. If finding the thread fails, the details show the

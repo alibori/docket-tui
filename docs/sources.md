@@ -150,7 +150,8 @@ time, only the mail is shown. Reading a mail in docket doesn't mark it read.
 
 docket changes the mailbox only on these keys:
 
-- `I` marks the whole thread read.
+- `I` marks the thread's unread mails read: the ones listed, so not those
+  older than `days` or past the newest 100.
 - `D` opens your editor (`$VISUAL`, else `$EDITOR`, else `vi`; one with its
   own window needs its wait option, like `code --wait`) with the mail quoted.
   Save and quit, and the reply to the thread's newest unread mail is saved in

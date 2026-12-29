@@ -67,14 +67,53 @@ func mailUI(t *testing.T, src sources.Source) (m *tea.Model, st *store.Store, pr
 	return &ui, st, press, screen
 }
 
-// feed runs cmd and hands its message to the UI.
+// feed runs cmd (the first one of a batch) and hands its message to the UI.
 func feed(t *testing.T, m *tea.Model, cmd tea.Cmd) (next tea.Cmd) {
 	t.Helper()
 	if cmd == nil {
 		t.Fatal("nothing was started")
 	}
-	*m, next = (*m).Update(cmd())
+	msg := cmd()
+	if batch, ok := msg.(tea.BatchMsg); ok {
+		msg = batch[0]()
+	}
+	*m, next = (*m).Update(msg)
 	return next
+}
+
+// stuckMail is demo mail that can't be marked read.
+type stuckMail struct{ sources.Demo }
+
+func (stuckMail) MarkRead(context.Context, string) error { return errors.New("no connection") }
+
+// I takes a message off the list at once, and a check that ends meanwhile
+// doesn't show it again; if the server fails, it comes back, and what is
+// being read stays.
+func TestMarkReadAtOnce(t *testing.T) {
+	m, _, press, screen := mailUI(t, stuckMail{})
+	press("4")
+	press("enter")
+	first, _ := (*m).(Model).selected()
+	before := len((*m).(Model).items)
+	gone := func() bool {
+		return !slices.ContainsFunc((*m).(Model).items, func(it model.Item) bool { return it.ID == first.ID })
+	}
+	cmd := press("I")
+	next := (*m).(Model).detailID
+	if !gone() || next == first.ID || !strings.Contains(screen(), "Marking “"+first.Title+"” as read…") {
+		t.Fatalf("right after I:\n%s", screen())
+	}
+	feed(t, m, (*m).(Model).load)
+	if !gone() {
+		t.Error("a check brought it back")
+	}
+	feed(t, m, feed(t, m, cmd))
+	if n := len((*m).(Model).items); n != before || !strings.Contains(screen(), "no connection") {
+		t.Errorf("after failing: %d items, want %d:\n%s", n, before, screen())
+	}
+	if it, _ := (*m).(Model).selected(); it.ID != next || (*m).(Model).detailID != next {
+		t.Errorf("the popup moved from %s to %s", next, it.ID)
+	}
 }
 
 // # moves a message to the trash and drops it from the list.
@@ -90,7 +129,7 @@ func TestDeleteMail(t *testing.T) {
 	}
 	before, _ := st.Items()
 	cmd := press("#")
-	if s := screen(); !strings.Contains(s, "deleting…") {
+	if s := screen(); !strings.Contains(s, "Deleting “") || !strings.Contains(s, "updating 1 message…") {
 		t.Errorf("while deleting:\n%s", s)
 	}
 	if quit := press("q"); quit != nil {

@@ -36,6 +36,10 @@ on the next item, so you can go through a list without leaving it; a
 mail's thread only loads when you press `enter` there, since reading it
 with an on-demand source takes a slow run, and `esc` while it loads stops that run.
 
+`I` and `#` take the message off the list at once and change it at its source
+in the background; the status bar says so meanwhile. If that fails, the footer
+says why and the message comes back.
+
 Picking (`p`, on any tab or in the details) puts an item in **Picked**, at
 the top of today's Day view, in the order you pick them: your plan for the
 day, rather than what the trackers find important. Any item can go there,

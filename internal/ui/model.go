@@ -117,6 +117,7 @@ type Model struct {
 	drafting map[string]time.Time     // item ids a reply is being drafted for, since when
 	drafts   map[string]sources.Draft // replies drafted this session, by item id
 	acting   map[string]string        // item ids being changed in the mail service, and how: "marking read…"
+	leaving  map[string]bool          // the ones of acting that are off the list already
 	expanded bool                     // mail popup: show every message in full
 
 	flash    string
@@ -134,6 +135,7 @@ type (
 		picks map[string]time.Time
 		syncs map[string]store.SyncState
 		err   error
+		back  bool // an item came back (act failed): stay on the selected one
 	}
 	syncDoneMsg struct {
 		source string
@@ -264,6 +266,7 @@ func New(opts Options) Model {
 		drafting: map[string]time.Time{},
 		drafts:   map[string]sources.Draft{},
 		acting:   map[string]string{},
+		leaving:  map[string]bool{},
 		flash:    opts.Notice,
 		flashErr: opts.NoticeErr,
 	}
@@ -285,7 +288,7 @@ func (m Model) load() tea.Msg {
 	items, err := m.opts.Store.Items()
 	picks, err2 := m.opts.Store.Picks()
 	syncs, err3 := m.opts.Store.Syncs()
-	return loadedMsg{items, picks, syncs, cmp.Or(err, err2, err3)}
+	return loadedMsg{items: items, picks: picks, syncs: syncs, err: cmp.Or(err, err2, err3)}
 }
 
 // clock ticks every second: dates roll over, and the slow runs (an AI's,
@@ -429,8 +432,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			slog.Error("load cache", "err", msg.err)
 			m.flash, m.flashErr = "cache error: "+msg.err.Error(), true
 		}
+		keep := m.selectedID()
 		m.items, m.picks, m.syncs = msg.items, msg.picks, msg.syncs
+		m.items = slices.DeleteFunc(m.items, func(it model.Item) bool { return m.leaving[it.ID] })
 		m.setNow(time.Now())
+		if msg.back {
+			if i := slices.IndexFunc(m.selectable(), func(it model.Item) bool { return it.ID == keep }); i >= 0 {
+				m.sel = i
+			}
+		}
 		m.clampSel()
 		if m.mode == modeDetail { // an item left (x, I): the popup moves on to the next
 			return m, m.showDetail(false)
@@ -492,10 +502,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case actedMsg:
 		delete(m.acting, msg.it.ID)
+		delete(m.leaving, msg.it.ID)
 		if msg.err != nil {
 			slog.Warn("message action", "id", msg.it.ID, "err", msg.err)
 			m.flash, m.flashErr = msg.fail+": "+msg.err.Error(), true
-			return m, nil
+			return m, func() tea.Msg {
+				all := m.load().(loadedMsg)
+				all.back = true
+				return all
+			}
 		}
 		m.flash, m.flashErr = msg.done, false
 		return m, m.load
@@ -1126,18 +1141,28 @@ func (m *Model) actOn(can bool, only, cannot string) (model.Item, bool) {
 }
 
 // act changes it at its source in the background; doing, done and fail are
-// what to show during and after. drop takes it off the list if it worked
-// (the next check would anyway).
+// what to show during and after. drop takes it off the list at once, since
+// the server can take long; if it fails, it comes back.
 func (m *Model) act(it model.Item, doing, done, fail string, drop bool, change func(context.Context) error) tea.Cmd {
 	m.acting[it.ID] = doing
 	st := m.opts.Store
-	return m.job(func(ctx context.Context) tea.Msg {
+	run := m.job(func(ctx context.Context) tea.Msg {
 		err := change(ctx)
 		if err == nil && drop {
 			err = st.Remove(it.ID)
 		}
 		return actedMsg{it: it, done: done, fail: fail, err: err}
 	})
+	if !drop {
+		return run
+	}
+	m.leaving[it.ID] = true
+	m.items = slices.DeleteFunc(slices.Clone(m.items), func(o model.Item) bool { return o.ID == it.ID })
+	m.clampSel()
+	if m.mode == modeDetail { // it moves on to the next
+		return tea.Batch(run, m.showDetail(false))
+	}
+	return run
 }
 
 // markRead marks the selected mail read in the mail service.

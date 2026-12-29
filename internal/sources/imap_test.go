@@ -425,7 +425,7 @@ func mailCount(t *testing.T, src IMAP, mailbox string) int {
 // whole thread, and I and # act on all of it.
 func TestIMAPThreads(t *testing.T) {
 	ctx := context.Background()
-	src, _ := fakeThread(t)
+	src, user := fakeThread(t)
 	items, err := src.Fetch(ctx, time.Time{})
 	if err != nil || len(items) != 2 {
 		t.Fatalf("items = %+v, %v", items, err)
@@ -447,14 +447,18 @@ func TestIMAPThreads(t *testing.T) {
 		t.Errorf("quote = %q, %v", quote, err)
 	}
 
+	user.headerSearches.Store(0)
 	if err := src.MarkRead(ctx, thread.Ref); err != nil {
 		t.Fatal(err)
+	}
+	if n := user.headerSearches.Load(); n != 0 {
+		t.Errorf("I made %d searches by header, which take Gmail long", n)
 	}
 	if got := subjects(t, src, "INBOX"); got != "Other" {
 		t.Errorf("after I: %s", got)
 	}
 
-	src, user := fakeThread(t)
+	src, user = fakeThread(t)
 	folder(t, user, "Trash", imap.MailboxAttrTrash)
 	if err := src.Delete(ctx, refOf(t, src, "Re: Plan (2)")); err != nil {
 		t.Fatal(err)
