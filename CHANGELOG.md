@@ -3,7 +3,7 @@
 All notable changes. Versions follow [Semantic Versioning](https://semver.org);
 before 1.0, a minor version may change behaviour.
 
-## Unreleased
+## 0.9.0
 
 ### Added
 - Standup: `S` writes what you finished since the last working day (GitHub,
@@ -11,6 +11,19 @@ before 1.0, a minor version may change behaviour.
   (`y`). `docket --standup` prints it.
 - GitHub sources can show reviews asked of your teams, not only of you: set
   Team reviews to yes (`team_reviews = true`). Off by default.
+
+### Changed
+- `#` also marks the mail thread read before it moves it to the trash.
+- `I` and `#` take a message off the list at once and work in the background;
+  if the server fails, it comes back. `I` marks the unread mails docket lists:
+  ones left out by age, or past the newest 100, stay unread.
+
+### Fixed
+- Marking a Gmail thread read no longer waits for a slow search of the whole
+  mailbox.
+- HTML mail shows as text without stray tags or style sheets, with bullets and
+  link addresses. Mails whose plain part is full of long image and link
+  addresses, like Atlassian's digests, show their HTML part instead.
 
 ## 0.8.0
 
