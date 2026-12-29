@@ -226,6 +226,9 @@ func printStandup(st *store.Store, srcs []sources.Instance, demo bool) error {
 	for _, l := range r.Unasked {
 		fmt.Fprintln(os.Stderr, l, "can't tell what you finished")
 	}
+	if n := r.DoingNote(); n != "" {
+		fmt.Fprintln(os.Stderr, n)
+	}
 	fmt.Println(r.Text)
 	return nil
 }

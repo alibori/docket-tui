@@ -72,8 +72,9 @@ between two refreshes, or while docket is closed, it stays hidden.
   your pull requests that were merged, the ones you reviewed and the issues
   assigned to you that were closed. GitHub and Jira are asked when you press
   `S`; other sources can't tell, and the popup names them.
-- **Today**: what you picked with `p`, or your issues in progress if you
-  picked nothing.
+- **Today**: what you picked with `p`. If you picked nothing, your issues in
+  progress, at most 5: the highest priority first, then the soonest due. The
+  popup says how many there are.
 - **Needs attention**: overdue issues, and your pull requests with failing
   checks or changes requested.
 

@@ -117,6 +117,10 @@ a choice someone might later undo.
 - **Text to paste, not a view**: many standups are written, and trackers miss
   half of a day's work, so the user edits it. An edited text survives closing
   the popup.
+- **At most 5 issues in progress stand in for picks**: trackers count review,
+  testing or blocked as in progress, so there can be dozens. Picks and Needs
+  attention are never cut: the user chose the first, and hiding overdue work is
+  worse than a long list.
 - **Mail never goes in**, even if picked: the text is for the whole team.
 - **Jira gets a relative time** (`"-1500m"`), since it reads dates in the time
   zone of the user's Jira profile.

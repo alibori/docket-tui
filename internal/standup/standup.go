@@ -3,7 +3,9 @@
 package standup
 
 import (
+	"cmp"
 	"context"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -20,6 +22,19 @@ type Report struct {
 	Text    string
 	Failed  []string // sources that couldn't tell what was finished, and why
 	Unasked []string // sources with issues or code, but no way to tell
+	Doing   int      // issues in progress, if Today has only the first maxDoing; else 0
+}
+
+// maxDoing is how many issues in progress stand in for picks: trackers count
+// review, testing or blocked as in progress, so there can be dozens.
+const maxDoing = 5
+
+// DoingNote says that Today was cut, "" if it wasn't.
+func (r Report) DoingNote() string {
+	if r.Doing == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%d issues in progress, %d shown: pick yours with p.", r.Doing, maxDoing)
 }
 
 // Write asks the sources what the user finished since the last working day.
@@ -61,7 +76,7 @@ func Write(ctx context.Context, st *store.Store, srcs []sources.Instance, now ti
 			done = append(done, model.Clean(l, false))
 		}
 	}
-	r.Text = text(now, done, items, picks)
+	r.Text, r.Doing = text(now, done, items, picks)
 	return r, nil
 }
 
@@ -81,8 +96,9 @@ func isWork(it model.Item) bool {
 }
 
 // text is the report in plain text, without the empty sections. Mail is left
-// out even if picked: its subjects aren't for the whole team.
-func text(now time.Time, done []string, items []model.Item, picks map[string]time.Time) string {
+// out even if picked: its subjects aren't for the whole team. cut is how many
+// issues are in progress if Today has only some of them, else 0.
+func text(now time.Time, done []string, items []model.Item, picks map[string]time.Time) (report string, cut int) {
 	var picked, doing, attention []model.Item
 	for _, it := range items {
 		if it.Kind == model.KindMessage || it.Stage == model.StageDone {
@@ -106,6 +122,10 @@ func text(now time.Time, done []string, items []model.Item, picks map[string]tim
 	if len(picked) > 0 {
 		today = picked
 		slices.SortStableFunc(today, func(a, b model.Item) int { return picks[a.ID].Compare(picks[b.ID]) })
+	} else if len(doing) > maxDoing {
+		cut = len(doing)
+		slices.SortStableFunc(today, byImportance)
+		today = today[:maxDoing]
 	}
 	attention = slices.DeleteFunc(attention, func(it model.Item) bool {
 		return slices.ContainsFunc(today, func(t model.Item) bool { return t.ID == it.ID })
@@ -121,9 +141,25 @@ func text(now time.Time, done []string, items []model.Item, picks map[string]tim
 	section("Today", itemLines(today, now))
 	section("Needs attention", itemLines(attention, now))
 	if len(parts) == 0 {
-		return "Nothing to report."
+		return "Nothing to report.", cut
 	}
-	return strings.Join(parts, "\n\n")
+	return strings.Join(parts, "\n\n"), cut
+}
+
+// byImportance puts high priority first, then what is due soonest.
+func byImportance(a, b model.Item) int {
+	if c := cmp.Compare(b.Priority, a.Priority); c != 0 {
+		return c
+	}
+	switch {
+	case a.Due == nil && b.Due == nil:
+		return 0
+	case a.Due == nil:
+		return 1
+	case b.Due == nil:
+		return -1
+	}
+	return a.Due.Compare(*b.Due)
 }
 
 // itemLines are the titles, with why an item needs attention if it does.

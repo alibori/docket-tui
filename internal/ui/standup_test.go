@@ -13,6 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/alibori/docket-tui/internal/sources"
+	"github.com/alibori/docket-tui/internal/standup"
 )
 
 // failingRecap is a source that can't tell what was finished.
@@ -105,5 +106,18 @@ func TestStandupScrollHint(t *testing.T) {
 	feed(t, m, press("S"))
 	if s := screen(); strings.Contains(s, "Needs attention") || !strings.Contains(s, "scroll · ") {
 		t.Errorf("no sign of the text below:\n%s", s)
+	}
+}
+
+// Issues left out of Today are counted in the popup, but not copied.
+func TestStandupTooMany(t *testing.T) {
+	m, _, press, screen := mailUI(t, nil)
+	press("S")
+	*m, _ = (*m).Update(standupMsg{run: (*m).(Model).standup.run, report: standup.Report{Text: "Today", Doing: 75}})
+	if s := screen(); !strings.Contains(s, "75 issues in progress, 5 shown: pick yours with p.") {
+		t.Errorf("no count:\n%s", s)
+	}
+	if got := fmt.Sprint(press("y")()); got != "Today" {
+		t.Errorf("copied %q", got)
 	}
 }

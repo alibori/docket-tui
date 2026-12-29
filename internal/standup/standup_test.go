@@ -44,7 +44,7 @@ func TestText(t *testing.T) {
 	// Nothing picked: what is in progress.
 	want := head + "Today\n- PROJ-1 Login loop (due 27 Dec)\n- PROJ-2 Export\n\n" +
 		"Needs attention\n- PROJ-4 Forgotten (due 27 Dec)\n- acme/app#301 Sync (CI ✗)"
-	if got := text(now, done, items, nil); got != want {
+	if got, _ := text(now, done, items, nil); got != want {
 		t.Errorf("no picks:\n%s\nwant\n%s", got, want)
 	}
 
@@ -53,12 +53,47 @@ func TestText(t *testing.T) {
 	picks := map[string]time.Time{"red": day(28), "todo": day(27), "mail": day(26)}
 	want = head + "Today\n- PROJ-3 Later\n- acme/app#301 Sync (CI ✗)\n\n" +
 		"Needs attention\n- PROJ-1 Login loop (due 27 Dec)\n- PROJ-4 Forgotten (due 27 Dec)"
-	if got := text(now, done, items, picks); got != want {
+	if got, _ := text(now, done, items, picks); got != want {
 		t.Errorf("picks:\n%s\nwant\n%s", got, want)
 	}
 
-	if got := text(now, nil, nil, nil); got != "Nothing to report." {
+	if got, _ := text(now, nil, nil, nil); got != "Nothing to report." {
 		t.Errorf("empty: %q", got)
+	}
+}
+
+// With nothing picked, only the 5 most important issues in progress are for
+// today; an overdue one that is cut still needs attention. Picks aren't cut.
+func TestTooManyInProgress(t *testing.T) {
+	late, soon, later := day(20), day(30), day(31)
+	var items []model.Item
+	picks := map[string]time.Time{}
+	add := func(title string, prio int, due *time.Time) {
+		items = append(items, model.Item{ID: title, Kind: model.KindIssue, Title: title, Stage: model.StageDoing, Priority: prio, Due: due})
+		picks[title] = day(29)
+	}
+	add("A low, late", 1, &late)
+	add("B undated", 3, nil)
+	add("C later", 3, &later)
+	add("D soon", 3, &soon)
+	add("E high", 5, nil)
+	add("F high", 4, nil)
+	add("G low", 1, nil)
+
+	got, doing := text(day(29), nil, items, nil)
+	want := "Today\n- E high\n- F high\n- D soon\n- C later\n- B undated\n\nNeeds attention\n- A low, late (due 20 Dec)"
+	if got != want || doing != 7 {
+		t.Errorf("%d in progress:\n%s\nwant 7:\n%s", doing, got, want)
+	}
+	if note, want := (Report{Doing: doing}).DoingNote(), "7 issues in progress, 5 shown: pick yours with p."; note != want {
+		t.Errorf("note = %q, want %q", note, want)
+	}
+
+	if got, doing := text(day(29), nil, items, picks); doing != 0 || strings.Count(got, "\n- ") != 7 {
+		t.Errorf("picks cut (%d):\n%s", doing, got)
+	}
+	if _, doing := text(day(29), nil, items[:5], nil); doing != 0 || (Report{}).DoingNote() != "" {
+		t.Errorf("5 in progress counted as cut: %d", doing)
 	}
 }
 

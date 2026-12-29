@@ -172,6 +172,9 @@ func (m Model) standupLines() []string {
 	for _, l := range s.report.Unasked {
 		notes = append(notes, wrap(m.st.muted, l+" can't tell what you finished: press e to add it.")...)
 	}
+	if n := s.report.DoingNote(); n != "" {
+		notes = append(notes, wrap(m.st.muted, n)...)
+	}
 	if len(notes) > 0 {
 		lines = append(append(lines, notes...), "")
 	}
