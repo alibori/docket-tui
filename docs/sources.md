@@ -37,7 +37,10 @@ kept until the next `r`. Markdown shows as written, and the diff is not there:
 `o` opens the PR for that. On an issue it loads its description, labels,
 milestone and last 20 comments.
 
-`orgs` limits all three to some orgs or users. PRs, and issues without a
+For the [standup](keys.md#standup) it looks up your PRs merged since the last
+working day, and those of others you reviewed.
+
+`orgs` limits all of these to some orgs or users. PRs, and issues without a
 milestone, have no due date, so they appear under "No due date" in the Day
 view.
 
@@ -73,6 +76,11 @@ the issues matched by its `jql` (default: assigned to you and not Done),
 with Jira's status and priority. The due date is the issue's due date or,
 if it has none, the end of its active sprint (status then ends in
 "· sprint end"). Issues with neither go under "No due date".
+
+For the [standup](keys.md#standup) it looks up the issues assigned to you that
+were done since the last working day, whatever your `jql`. Data Center only
+knows when an issue was resolved, so one closed without a resolution is missed
+there.
 
 `enter` on an issue loads its description, last 3 comments, type, assignee,
 reporter, labels and sprint (about 0.2 s; kept until the next `r`). Scroll

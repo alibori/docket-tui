@@ -26,6 +26,7 @@
 | `r` / `R`      | refresh / also on-demand sources (like mail read by an AI) |
 | `/`            | search titles, statuses, sources and mail (enter keeps it, esc clears it) |
 | `f`            | this tab's filters, see [Filters](design.md#screens) |
+| `S`            | [standup](#standup): `y` copies it, `e` edits it, `r` writes it anew |
 | `s`            | settings. Sources: add (`a`), edit (`enter`), delete (`x`), sign in to Gmail (`o`); `→` for notifications: choose (`enter`), test (`t`) |
 | `?`            | help                                             |
 | `q`            | quit (asks again while a reply is drafted or mail is being changed) |
@@ -62,6 +63,31 @@ starts to need you (the checks of your pull request now fail), or its source
 stopped listing it and lists it again (you reviewed, and your review is
 requested once more). docket has to see it gone for that: if both happen
 between two refreshes, or while docket is closed, it stays hidden.
+
+## Standup
+
+`S` writes what to say at the daily standup, as plain text:
+
+- **Done** since the start of the last working day (on a Monday, Friday):
+  your pull requests that were merged, the ones you reviewed and the issues
+  assigned to you that were closed. GitHub and Jira are asked when you press
+  `S`; other sources can't tell, and the popup names them.
+- **Today**: what you picked with `p`, or your issues in progress if you
+  picked nothing.
+- **Needs attention**: overdue issues, and your pull requests with failing
+  checks or changes requested.
+
+Mail is always left out, even if picked, so no subject ends up in a team
+channel. Read the text before you share it all the same.
+
+`e` opens it in your editor (`$VISUAL`, `$EDITOR` or `vi`), to add what no
+tracker knows. What you wrote stays until you quit, the day ends or `r` writes
+it anew. `y` copies it through the terminal, which some don't allow; then use
+`docket --standup`, which prints the same text, e.g.
+`docket --standup | wl-copy` (or `pbcopy`, `xclip -selection clipboard`).
+
+docket doesn't know public holidays: the day after one, Done starts at the
+holiday.
 
 ## Troubleshooting
 

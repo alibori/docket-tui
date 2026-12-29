@@ -7,6 +7,7 @@
 | `--demo`            | made-up items, in-memory cache (your real cache untouched) |
 | `--print`           | refresh the sources (not on-demand ones), print the items, exit (no TUI) |
 | `--print --all`     | the same, plus on-demand sources (slow or costly ones, like mail)    |
+| `--standup`         | print the [standup](keys.md#standup), exit. Issues and pull requests come from the cache, so they are as of the last refresh |
 | `--reset-dismissed` | show every item you hid with `x`, `z` or `Z` again        |
 | `--profile <name>`  | open a separate docket, see [Profiles](#profiles)         |
 | `--profile <name> --create` | make that profile and open it                     |

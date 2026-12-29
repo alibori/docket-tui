@@ -108,6 +108,19 @@ a choice someone might later undo.
   --export-height=180 --export-filename=internal/ui/assets/logo-light.png`
   (and the same with the ink set to #fcfcfc for logo-dark.png).
 
+## Standup
+
+- **What was finished is asked of the sources**, when `S` is pressed, not
+  worked out from the cache: an item that left it may have been closed,
+  reassigned or closed unmerged, and docket sees nothing while it is closed.
+  So it needs no history, and only sources that can tell (`Recapper`) are asked.
+- **Text to paste, not a view**: many standups are written, and trackers miss
+  half of a day's work, so the user edits it. An edited text survives closing
+  the popup.
+- **Mail never goes in**, even if picked: the text is for the whole team.
+- **Jira gets a relative time** (`"-1500m"`), since it reads dates in the time
+  zone of the user's Jira profile.
+
 ## Sync and storage
 
 - **Sync = one `tea.Cmd` per source.** `tea.Batch` runs them concurrently;

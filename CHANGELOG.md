@@ -6,6 +6,9 @@ before 1.0, a minor version may change behaviour.
 ## Unreleased
 
 ### Added
+- Standup: `S` writes what you finished since the last working day (GitHub,
+  Jira), what is for today and what needs attention, to edit (`e`) and copy
+  (`y`). `docket --standup` prints it.
 - GitHub sources can show reviews asked of your teams, not only of you: set
   Team reviews to yes (`team_reviews = true`). Off by default.
 

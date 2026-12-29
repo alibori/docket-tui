@@ -88,6 +88,7 @@ misbehaves, please [open an issue](https://github.com/alibori/docket-tui/issues)
 | `p`                 | pick to work on today                               |
 | `x` / `z`           | dismiss / snooze until tomorrow, in docket only     |
 | `/` / `f`           | search / filters                                    |
+| `S`                 | standup: what you finished and what is next, to copy |
 | `r`                 | refresh                                             |
 | `s`                 | settings                                            |
 | `?` / `q`           | help / quit                                         |

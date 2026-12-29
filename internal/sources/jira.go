@@ -34,6 +34,11 @@ type Jira struct {
 // Fetch returns the full current set; since is ignored so issues that leave
 // the JQL (done, reassigned) disappear.
 func (j *Jira) Fetch(ctx context.Context, _ time.Time) ([]model.Item, error) {
+	return j.search(ctx, j.JQL)
+}
+
+// search returns the issues jql matches.
+func (j *Jira) search(ctx context.Context, jql string) ([]model.Item, error) {
 	sprint, err := j.setup(ctx)
 	if err != nil {
 		return nil, err
@@ -47,7 +52,7 @@ func (j *Jira) Fetch(ctx context.Context, _ time.Time) ([]model.Item, error) {
 	next, seen := "", 0
 	// ponytail: 10 pages × 100 issues cap; a personal "assigned to me" list never gets near it.
 	for range 10 {
-		q := url.Values{"jql": {j.JQL}, "fields": {fields}, "maxResults": {"100"}}
+		q := url.Values{"jql": {jql}, "fields": {fields}, "maxResults": {"100"}}
 		path := "/rest/api/3/search/jql?"
 		if j.DataCenter { // no search/jql there: the old search, paged by position
 			path = "/rest/api/2/search?"

@@ -19,6 +19,7 @@ import (
 	"github.com/alibori/docket-tui/internal/config"
 	"github.com/alibori/docket-tui/internal/refresh"
 	"github.com/alibori/docket-tui/internal/sources"
+	"github.com/alibori/docket-tui/internal/standup"
 	"github.com/alibori/docket-tui/internal/store"
 	"github.com/alibori/docket-tui/internal/ui"
 )
@@ -34,6 +35,7 @@ func run() error {
 	demo := flag.Bool("demo", false, "show made-up items from an in-memory cache")
 	printOnly := flag.Bool("print", false, "refresh the sources, print the items and exit (no TUI)")
 	withAll := flag.Bool("all", false, "with --print: also run on-demand sources (slow or costly ones, like mail)")
+	standupOnly := flag.Bool("standup", false, "print what to say at the standup and exit (no TUI)")
 	resetDismissed := flag.Bool("reset-dismissed", false, "show every item hidden with x, z or Z again, then exit")
 	profile := flag.String("profile", "", "open a separate docket `name`, e.g. work: its own sources, tokens and cache")
 	create := flag.Bool("create", false, "with --profile: make that profile")
@@ -134,6 +136,14 @@ func run() error {
 		return printItems(st, srcs, *withAll)
 	}
 
+	if *standupOnly {
+		srcs, err := opts.Sources(cfg)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "sources left out:", err)
+		}
+		return printStandup(st, srcs, *demo)
+	}
+
 	// Quitting cancels ctx: a program or request still running is stopped instead of carrying on after exit.
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -192,6 +202,32 @@ func buildSources(demo bool) func(config.Config) ([]sources.Instance, error) {
 		}
 		return cfg.Instances()
 	}
+}
+
+// printStandup prints the standup's text; what is missing from it goes to
+// standard error, so that a pipe gets only the text. The demo's cache starts
+// empty, so it is filled first.
+func printStandup(st *store.Store, srcs []sources.Instance, demo bool) error {
+	ctx := context.Background()
+	if demo {
+		for _, in := range srcs {
+			if r := refresh.Run(ctx, st, in); r.Err != nil {
+				return r.Err
+			}
+		}
+	}
+	r, err := standup.Write(ctx, st, srcs, time.Now())
+	if err != nil {
+		return err
+	}
+	for _, f := range r.Failed {
+		fmt.Fprintln(os.Stderr, "finished work is missing from", f)
+	}
+	for _, l := range r.Unasked {
+		fmt.Fprintln(os.Stderr, l, "can't tell what you finished")
+	}
+	fmt.Println(r.Text)
+	return nil
 }
 
 // printItems syncs the sources (on-demand ones only if asked), then prints

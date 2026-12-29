@@ -52,6 +52,7 @@ const (
 	modePicker                  // the f popup
 	modeSettings                // the settings form, held in m.settings
 	modeDismissed               // the U popup: dismissed items, to bring back
+	modeStandup                 // the S popup: what to say at the standup
 )
 
 // Options is what main hands the UI.
@@ -95,6 +96,7 @@ type Model struct {
 	pickSel  int                    // selected row in the f popup
 	gone     []store.Hidden         // the U popup's dismissed items, last dismissed first
 	goneSel  int                    // selected row in the U popup
+	standup  standupState           // the S popup
 	st       styles
 	items    []model.Item
 	picks    map[string]time.Time // ids of the items picked to work on, and when
@@ -514,6 +516,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.flash, m.flashErr = msg.done, false
 		return m, m.load
+	case standupMsg:
+		if msg.run == m.standup.run { // else its popup was closed, or started over
+			m.standup.loading, m.standup.report, m.standup.err = false, msg.report, msg.err
+		}
+		return m, nil
+	case standupFileMsg:
+		return m, m.editStandup(msg)
+	case standupEditedMsg:
+		m.standupEdited(msg)
+		return m, nil
 	case replyFileMsg:
 		return m, m.editReply(msg)
 	case replyWrittenMsg:
@@ -698,6 +710,8 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.scroll = max(m.scroll-1, 0)
 		}
 		return m, nil
+	case modeStandup:
+		return m.standupKey(msg, armed)
 	case modeDismissed:
 		switch {
 		case key.Matches(msg, keys.Quit):
@@ -811,6 +825,8 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case key.Matches(msg, keys.Dismissed):
 		m.mode, m.goneSel, m.gone = modeDismissed, 0, nil
 		return m, m.loadGone
+	case key.Matches(msg, keys.Standup):
+		return m, m.openStandup()
 	case key.Matches(msg, keys.Draft):
 		return m, m.startReply()
 	case key.Matches(msg, keys.MarkRead):
@@ -1263,16 +1279,22 @@ func (m *Model) writeReply(it model.Item, q sources.Quoter) tea.Cmd {
 		if err != nil {
 			return replyFileMsg{it: it, err: err}
 		}
-		f, err := os.CreateTemp("", "docket-reply-*.txt") // mode 0600
-		if err != nil {
-			return replyFileMsg{it: it, err: err}
-		}
-		_, err = f.WriteString(quote)
-		if cerr := f.Close(); err == nil {
-			err = cerr
-		}
-		return replyFileMsg{it: it, path: f.Name(), quote: quote, err: err}
+		path, err := tempFile("docket-reply-*.txt", quote)
+		return replyFileMsg{it: it, path: path, quote: quote, err: err}
 	})
+}
+
+// tempFile makes a file (mode 0600) holding text, for the user's editor.
+func tempFile(pattern, text string) (path string, err error) {
+	f, err := os.CreateTemp("", pattern)
+	if err != nil {
+		return "", err
+	}
+	_, err = f.WriteString(text)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return f.Name(), err
 }
 
 // editReply hands the terminal to the editor until the user closes it.

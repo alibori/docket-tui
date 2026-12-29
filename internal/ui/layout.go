@@ -61,6 +61,8 @@ func (m Model) render() string {
 		body = m.detailView(bodyH)
 	case modeDismissed:
 		body = m.goneView(bodyH)
+	case modeStandup:
+		body = m.standupView(bodyH)
 	default: // main, filter
 		body = m.panes(bodyH)
 	}
@@ -267,6 +269,7 @@ func (m Model) helpLines() []string {
 		group("Other",
 			row("r", "refresh, except on-demand sources"),
 			row("R", "refresh all, on-demand sources too"),
+			row("S", "standup: what you finished, and today"),
 			row("s", "settings"),
 			row("q", "quit")),
 	}, "\n\n")
@@ -463,6 +466,8 @@ func (m Model) footer() string {
 		hints = m.detailHints()
 	case modeDismissed:
 		hints = []string{m.hint("esc", "close"), m.hint("↑ ↓", "move"), m.hint("enter", "bring back")}
+	case modeStandup:
+		hints = m.standupHints()
 	default:
 		hints = m.mainHints()
 	}
@@ -505,7 +510,7 @@ func (m Model) mainHints() []string {
 		}
 	}
 	hints = append(hints, m.hint("/", "search"), m.hint("f", "filters"))
-	return append(hints, m.hint("r", "refresh"), m.hint("s", "settings"))
+	return append(hints, m.hint("r", "refresh"), m.hint("S", "standup"), m.hint("s", "settings"))
 }
 
 // pickHint is the pick key and what it does to it.

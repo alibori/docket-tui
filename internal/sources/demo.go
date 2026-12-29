@@ -186,6 +186,14 @@ func demoDetails(title string) Details {
 	return Details{}
 }
 
+// Recap returns made-up finished work of d.Part, for the standup.
+func (d Demo) Recap(context.Context, time.Time) ([]string, error) {
+	return map[string][]string{
+		"issues": {"Cookie banner copy"},
+		"code":   {"Merged acme/web#85 Faster login page", "Reviewed acme/api#409 Retry failed jobs"},
+	}[d.Part], nil
+}
+
 func demoStage(kind, status string) string {
 	switch {
 	case status == "Done":

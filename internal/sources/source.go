@@ -84,6 +84,13 @@ type Labeler interface {
 	Label(ctx context.Context, ref, label string) error
 }
 
+// Recapper is implemented by sources that can tell what the user finished
+// since a time, one line each, for the standup. The cache can't: an item that
+// left may as well have been reassigned.
+type Recapper interface {
+	Recap(ctx context.Context, since time.Time) ([]string, error)
+}
+
 // maxBody caps one message's or description's text.
 const maxBody = 20000
 
@@ -136,4 +143,10 @@ func LabelerOf(src Source) (Labeler, bool) {
 	}
 	l, ok := src.(Labeler)
 	return l, ok
+}
+
+// RecapperOf is src as a Recapper, if it can tell what the user finished.
+func RecapperOf(src Source) (Recapper, bool) {
+	r, ok := src.(Recapper)
+	return r, ok
 }

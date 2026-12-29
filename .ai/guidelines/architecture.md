@@ -23,14 +23,15 @@ config.toml + OS keyring ──► config.Instances ──► []sources.Instance
 
 | Path                | Owns                                                                 |
 | ------------------- | -------------------------------------------------------------------- |
-| `cmd/docket`        | flags, log file, config/theme load, store open, `--print`, `--update`, quit wait |
+| `cmd/docket`        | flags, log file, config/theme load, store open, `--print`, `--standup`, `--update`, quit wait |
 | `internal/proc`     | command lines and process groups                                      |
 | `internal/model`    | `Item`, kinds, stages, `Clean`/`CleanItem`, date helpers             |
-| `internal/sources`  | `Source`, `Detailer`, `Drafter`, `MailActor`, `Quoter`, `Deleter`, `Labeler`, `SignIner`; the type registry; Jira, GitHub, Bitbucket, IMAP, ICS calendar, command, demo |
+| `internal/sources`  | `Source`, `Detailer`, `Drafter`, `MailActor`, `Quoter`, `Deleter`, `Labeler`, `SignIner`, `Recapper`; the type registry; Jira, GitHub, Bitbucket, IMAP, ICS calendar, command, demo |
 | `internal/refresh`  | `Run`: fetch one source, store its snapshot, tell what is worth a notification                       |
+| `internal/standup`  | `Write`: the standup's text, from what sources say was finished and the cache |
 | `internal/store`    | SQLite cache: items, `dismissed` (and snoozed), `picks`, `sync`, `prefs`                     |
 | `internal/config`   | `config.toml` load/save, secrets in keyring, themes, XDG dirs, profiles |
-| `internal/ui`       | Bubble Tea v2 model: `model.go` (state, Update, keys), `layout.go` (header, help, footer, status bar), `tabs.go`, `day/week/month.go`, `detail.go`, `filters.go`, `settings.go`, `notify.go` (desktop notifications), `styles.go` |
+| `internal/ui`       | Bubble Tea v2 model: `model.go` (state, Update, keys), `layout.go` (header, help, footer, status bar), `tabs.go`, `day/week/month.go`, `detail.go`, `filters.go`, `settings.go`, `standup.go` (the `S` popup), `notify.go` (desktop notifications), `styles.go` |
 
 ## Invariants: do not break
 
@@ -64,7 +65,7 @@ config.toml + OS keyring ──► config.Instances ──► []sources.Instance
   thread), each only on its key; `#` and `L` are `imap` only. Command sources do so only
   through `draft_command` and `mark_read_command`, empty by default.
 - **Ask for capabilities with `sources.DetailerOf`/`DrafterOf`/
-  `MailActorOf`/`QuoterOf`/`DeleterOf`/`LabelerOf`/`SignInerOf`**, not a type assertion: a command source has the
+  `MailActorOf`/`QuoterOf`/`DeleterOf`/`LabelerOf`/`SignInerOf`/`RecapperOf`**, not a type assertion: a command source has the
   methods but maybe not the programs.
 - **Config problems don't stop docket**: a bad source is left out and named
   in the footer. Only invalid TOML stops startup.

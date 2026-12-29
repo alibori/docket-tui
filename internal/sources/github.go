@@ -80,17 +80,17 @@ func (g GitHub) Fetch(ctx context.Context, _ time.Time) ([]model.Item, error) {
 	if g.Teams { // not my own: CODEOWNERS can ask my team to review them
 		asked = "review-requested:@me -author:@me"
 	}
-	toReview, err := g.search(ctx, c, "is:pr", asked)
+	toReview, err := g.search(ctx, c, "is:pr is:open", asked)
 	if err != nil {
 		return nil, fmt.Errorf("search review requests: %w", err)
 	}
-	mine, err := g.search(ctx, c, "is:pr", "author:@me")
+	mine, err := g.search(ctx, c, "is:pr is:open", "author:@me")
 	if err != nil {
 		return nil, fmt.Errorf("search my PRs: %w", err)
 	}
 	var assigned []*github.Issue
 	if g.Issues {
-		if assigned, err = g.search(ctx, c, "is:issue", "assignee:@me"); err != nil {
+		if assigned, err = g.search(ctx, c, "is:issue is:open", "assignee:@me"); err != nil {
 			return nil, fmt.Errorf("search my issues: %w", err)
 		}
 	}
@@ -130,11 +130,11 @@ func (g GitHub) Fetch(ctx context.Context, _ time.Time) ([]model.Item, error) {
 	return append(items, mineItems...), nil
 }
 
-// search runs one issue search for open, non-archived PRs or issues (what:
-// is:pr or is:issue).
+// search runs one issue search outside archived repos, for PRs or issues
+// (what: is:pr or is:issue, and is:open for only those).
 // ponytail: first page only (100), paginate if anyone ever has more.
 func (g GitHub) search(ctx context.Context, c *github.Client, what, who string) ([]*github.Issue, error) {
-	q := what + " is:open archived:false " + who
+	q := what + " archived:false " + who
 	switch len(g.Orgs) {
 	case 0:
 	case 1:
